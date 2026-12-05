@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MDS Training</title>
+  <meta name="description" content="Training plan and log for MDS 120 Peru 2027, synced with Strava.">
+  <meta name="theme-color" content="#b4501c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MDS 2027">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+  <header class="topbar" id="topbar" hidden>
+    <a href="#/" class="brand">MDS 2027</a>
+    <span class="who" id="who"></span>
+  </header>
+  <main id="app" class="wrap"><p class="muted center pad">Loading…</p></main>
+  <nav class="tabbar" id="tabbar" hidden aria-label="Sections">
+    <a href="#/" data-nav="today">Today</a>
+    <a href="#/week" data-nav="week">Week</a>
+    <a href="#/activity" data-nav="activity">Activity</a>
+    <a href="#/races" data-nav="races">Races</a>
+    <a href="#/kit" data-nav="kit">Kit</a>
+    <a href="#/me" data-nav="me">Me</a>
+  </nav>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="config.js"></script>
+  <script src="plan.js?v=1"></script>
+  <script src="vendor/supabase.js"></script>
+  <script src="app.js?v=1"></script>
+</body>
+</html>

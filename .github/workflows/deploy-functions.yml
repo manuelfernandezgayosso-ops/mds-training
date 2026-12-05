@@ -1,0 +1,25 @@
+# Deploys the three Strava server functions to Supabase whenever they change on main.
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   SUPABASE_ACCESS_TOKEN  - from supabase.com > Account > Access Tokens
+#   SUPABASE_PROJECT_REF   - jjhwxpbiwgngpgzeujyb
+name: Deploy Supabase functions
+on:
+  push:
+    branches: [main]
+    paths: ["supabase/functions/**", "supabase/config.toml"]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Deploy
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          for f in strava-auth strava-webhook strava-api; do
+            supabase functions deploy "$f" --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}" --no-verify-jwt
+          done

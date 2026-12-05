@@ -1,0 +1,12 @@
+# Used by `supabase functions deploy`. The functions check the app's sign-in themselves,
+# and Strava's redirect and webhook calls carry no app token, so gateway JWT checks are off.
+project_id = "jjhwxpbiwgngpgzeujyb"
+
+[functions.strava-auth]
+verify_jwt = false
+
+[functions.strava-webhook]
+verify_jwt = false
+
+[functions.strava-api]
+verify_jwt = false
