@@ -12,7 +12,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: supabase/setup-cli@v1
         with:
           version: latest
@@ -21,5 +21,5 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           for f in strava-auth strava-webhook strava-api; do
-            supabase functions deploy "$f" --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}" --no-verify-jwt
+            supabase functions deploy "$f" --remote="${{ secrets.SUPABASE_PROJECT_REF }}" --no-verify-jwt --yes
           done
