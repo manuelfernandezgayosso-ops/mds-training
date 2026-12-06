@@ -96,6 +96,9 @@ export function toRow(userId: string, a: Record<string, any>) {
     elapsed_s: a.elapsed_time ?? null,
     elev_gain_m: a.total_elevation_gain ?? null,
     avg_hr: a.average_heartrate ?? null,
+    max_hr: a.max_heartrate ?? null,
+    avg_watts: a.average_watts ?? null,
+    weighted_watts: a.weighted_average_watts ?? null,
     trainer: !!a.trainer,
     deleted_in_strava: false,
     updated_at: new Date().toISOString(),
@@ -103,6 +106,18 @@ export function toRow(userId: string, a: Record<string, any>) {
   // Activity lists from Strava carry no description; only overwrite it when Strava sent one.
   if ("description" in a) row.description = a.description ?? null;
   return row;
+}
+
+// Saves activity rows. If the database hasn't had calibration-setup.sql yet, the newer columns don't exist:
+// retry without them so syncing keeps working either way.
+const NEW_COLS = ["max_hr", "avg_watts", "weighted_watts"];
+export async function saveActivities(db: SupabaseClient, rows: Record<string, unknown> | Record<string, unknown>[]) {
+  let { error } = await db.from("activities").upsert(rows, { onConflict: "strava_id" });
+  if (error && /max_hr|avg_watts|weighted_watts|schema cache|column/i.test(error.message || "")) {
+    const strip = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => !NEW_COLS.includes(k)));
+    ({ error } = await db.from("activities").upsert(Array.isArray(rows) ? rows.map(strip) : strip(rows), { onConflict: "strava_id" }));
+  }
+  return { error };
 }
 
 // Copies activities since `afterEpoch` (seconds) from Strava into the database.
@@ -113,7 +128,7 @@ export async function backfill(db: SupabaseClient, userId: string, afterEpoch: n
     const list = await stravaFetch(token, `/athlete/activities?after=${afterEpoch}&per_page=100&page=${page}`);
     if (!Array.isArray(list) || !list.length) break;
     const rows = list.map((a: Record<string, any>) => toRow(userId, a));
-    const { error } = await db.from("activities").upsert(rows, { onConflict: "strava_id" });
+    const { error } = await saveActivities(db, rows);
     if (error) throw error;
     count += rows.length;
     if (list.length < 100) break;

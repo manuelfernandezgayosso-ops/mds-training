@@ -5,7 +5,7 @@
 //  {action:"disconnect"}                 -> revoke the app's Strava access and forget the tokens
 //  {action:"subscribe"}                  -> one-time: register the webhook with Strava
 // Strava's API has no delete; deleting stays in the Strava app.
-import { accessTokenFor, admin, backfill, cors, env, json, stravaFetch, toRow, userFromRequest } from "../_shared/strava.ts";
+import { accessTokenFor, admin, backfill, cors, env, json, saveActivities, stravaFetch, toRow, userFromRequest } from "../_shared/strava.ts";
 
 const SPORTS = new Set(["Run", "TrailRun", "Walk", "Hike", "Ride", "VirtualRide", "Swim", "WeightTraining",
   "Workout", "Yoga", "Crossfit", "Elliptical", "StairStepper", "Rowing", "NordicSki", "BackcountrySki", "Snowshoe"]);
@@ -41,7 +41,7 @@ Deno.serve(async (req) => {
         const a = await stravaFetch(token, "/activities", { method: "POST", body: form,
           headers: { "Content-Type": "application/x-www-form-urlencoded" } });
         const row = { ...toRow(userId, a), source: "app" };
-        const { error } = await db.from("activities").upsert(row, { onConflict: "strava_id" });
+        const { error } = await saveActivities(db, row);
         if (error) throw error;
         return json({ ok: true, strava_id: a.id });
       }
@@ -58,7 +58,7 @@ Deno.serve(async (req) => {
         const token = await accessTokenFor(db, userId);
         const a = await stravaFetch(token, `/activities/${id}`, { method: "PUT", body: JSON.stringify(body),
           headers: { "Content-Type": "application/json" } });
-        const { error } = await db.from("activities").upsert(toRow(userId, a), { onConflict: "strava_id" });
+        const { error } = await saveActivities(db, toRow(userId, a));
         if (error) throw error;
         return json({ ok: true });
       }

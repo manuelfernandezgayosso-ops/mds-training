@@ -15,6 +15,14 @@ so lifts logged there count toward the strength sessions here.
   a sport skipped for 2 weeks, running more than 15% over plan, overdue tests, Strava or plan settings missing),
   what's coming up, a side-by-side table, and per person: weekly run km vs plan, long-run ladder toward the 43 km stage,
   training mix, easy/hard split from RPE, tests and kit progress.
+- **Calibration** (Overview → Calibration): recalibrates each person automatically every 28 days when they open the app,
+  from 12 months of Strava (pace, heart rate, max HR, power), test results, RPE and heart-rate values entered on Me.
+  It works out threshold pace, LTHR and max HR (each labelled with its source), **80/20 Endurance zones** (Matt Fitzgerald:
+  zones 1, 2, X, 3, Y, 4, 5 for run pace, run HR and bike power), **Norwegian sub-threshold targets** (Norwegian singles:
+  about 80–87% of max HR, capped under LTHR; short, medium and long rep paces), the intensity split against 80% easy,
+  aerobic efficiency, an MDS readiness score, and the **together gap** between both of you with a 12-month trend.
+  Paces update automatically; the volume factor moves at most ±0.10 a month and only when you tap Apply.
+  Today's run cards show each person's own pace and heart-rate targets.
 - **Activity:** your Strava activities, synced automatically. Add a new activity (it's created in Strava) or edit an existing one
   (name, sport, description, indoor). Strava's API can't delete activities, so "Remove from app" only hides it here;
   delete it in Strava and the app drops it automatically.
@@ -39,6 +47,11 @@ so lifts logged there count toward the strength sessions here.
 
 ### 1. Database
 Supabase → **SQL Editor** → New query → paste `supabase/training-setup.sql` → **Run**.
+
+### 1b. Calibration (one time)
+Supabase → **SQL Editor** → New query → paste `supabase/calibration-setup.sql` → **Run**. It adds max heart rate and power
+to activities, heart-rate fields to plan settings, and the `calibrations` table. Then in the app: Overview → Calibration →
+**Load 12 months from Strava** (each person, once).
 
 ### 2. Strava API app
 1. Go to <https://www.strava.com/settings/api> and create an application.

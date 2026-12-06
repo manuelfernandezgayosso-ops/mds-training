@@ -3,7 +3,7 @@
 //  GET  -> subscription check (echoes hub.challenge when hub.verify_token matches STRAVA_VERIFY_TOKEN)
 //  POST -> event; must answer quickly, so the work runs after the reply.
 // Deploy with JWT verification off.
-import { accessTokenFor, admin, env, json, stravaFetch, toRow } from "../_shared/strava.ts";
+import { accessTokenFor, admin, env, json, saveActivities, stravaFetch, toRow } from "../_shared/strava.ts";
 
 async function handle(ev: Record<string, any>) {
   const db = admin();
@@ -26,7 +26,7 @@ async function handle(ev: Record<string, any>) {
   }
   const token = await accessTokenFor(db, userId);
   const a = await stravaFetch(token, `/activities/${ev.object_id}`);
-  const { error } = await db.from("activities").upsert(toRow(userId, a), { onConflict: "strava_id" });
+  const { error } = await saveActivities(db, toRow(userId, a));
   if (error) throw error;
   await db.from("strava_links").update({ last_sync_at: new Date().toISOString() }).eq("user_id", userId);
 }

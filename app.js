@@ -146,9 +146,9 @@
     const [path, query] = hash.split("?");
     const params = new URLSearchParams(query || "");
     const part = path.split("/").filter(Boolean)[0] || "";
-    const nav = { "": "today", week: "week", overview: "overview", activity: "activity", races: "races", kit: "kit", me: "me" }[part] || "today";
+    const nav = { "": "today", week: "week", overview: "overview", calibration: "overview", activity: "activity", races: "races", kit: "kit", me: "me" }[part] || "today";
     document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === nav));
-    const views = { "": () => viewToday(params.get("d")), week: viewWeek, overview: viewOverview, activity: viewActivity, races: viewRaces, kit: viewKit, me: () => viewMe(params.get("strava")) };
+    const views = { "": () => viewToday(params.get("d")), week: viewWeek, overview: viewOverview, calibration: viewCalibration, activity: viewActivity, races: viewRaces, kit: viewKit, me: () => viewMe(params.get("strava")) };
     Promise.resolve((views[part] || views[""])()).catch((e) => { fail(e, "view"); app.innerHTML = `<div class="card"><p>Couldn't load this page.</p><a class="btn secondary" href="#/">Back to today</a></div>`; });
   }
   window.addEventListener("hashchange", route);
@@ -228,6 +228,16 @@
     <path d="M0 50 C100 28 170 30 250 46 S430 26 600 44 V70 H0Z" fill="var(--accent)" opacity=".3"/>
     <path d="M0 60 C120 46 220 50 300 58 S480 48 600 56 V70 H0Z" fill="var(--accent)" opacity=".55"/></svg>`;
 
+  // Personal targets from the latest calibration: 80/20 for easy and long runs, Norwegian sub-threshold for quality.
+  function zoneLine(s) {
+    const z = (state.settings[state.user.id] || {}).zones;
+    if (!z || !z.easy) return `<p class="sub">Your personal paces and HR targets appear here after your first calibration (Overview → Calibration).</p>`;
+    const quality = /track|tempo|threshold|interval|\dx\d|sub-?t/i.test(s.ti + " " + s.x);
+    if (quality) return `<div class="note"><b>Your targets</b> · As written: ${/10K/i.test(s.x) && z.tenK ? `reps at 10K pace ≈ ${mmss(z.tenK)}/km (near your threshold, so keep reps short and smooth)` : `hard parts in 80/20 zone 3–4`}.<br>Norwegian sub-threshold alternative: HR ${z.subT ? `${z.subT[0]}–${z.subT[1]}` : "–"}; reps of ~3 min at ${p2(z.short)}/km, ~6 min at ${p2(z.medium)}/km. Recoveries and warm-up in 80/20 zone 1–2${z.z2hr ? ` (HR under ${z.z2hr})` : ""}.</div>`;
+    const long = /long/i.test(s.ti);
+    return `<div class="note"><b>Your targets</b> · 80/20 zone 2: ${mmss(z.easy[1])}–${mmss(z.easy[0])}/km${z.z2hr ? `, HR under ${z.z2hr}` : ""}${long && z.hrMax ? `. Norwegian long-run range ${Math.round(z.hrMax * 0.70)}–${Math.round(z.hrMax * 0.75)} bpm` : ""}. If heart rate and pace disagree, follow heart rate.</div>`;
+  }
+
   async function viewToday(d) {
     if (d) day = d;
     if (!day) day = todayStr() < firstDay ? firstDay : todayStr();
@@ -246,11 +256,12 @@
       const strava = m && !m.lifts ? `<div class="note">From Strava: <b>${esc(m.name || m.sport_type)}</b> · ${m.distance_m ? km1(m.distance_m / 1000) + " km · " : ""}${m.moving_s ? Math.round(m.moving_s / 60) + " min" : ""}${m.avg_hr ? " · " + Math.round(m.avg_hr) + " bpm" : ""}
         ${log.km == null ? `<br><button class="secondary" data-use="${s.id}" style="margin-top:8px">Use these numbers</button>` : ""}</div>` : "";
       const lift = s.sp === "Strength" ? `<p><a class="btn secondary" href="${esc(cfg.STRENGTH_URL || "#")}">Open Strength Tracker</a> ${m && m.lifts ? `<span class="sub">Lifts logged today ✓</span>` : ""}</p>` : "";
+      const zl = s.sp === "Run" ? zoneLine(s) : "";
       return `<div class="card ${s.tag === "KEY" ? "key" : ""} ${first ? "hero" : ""}">${first ? DUNES : ""}
         <div class="sub">${esc(fmtDay(s.d, { weekday: "long", month: "long", day: "numeric" }))} · ${esc(s.t)} · Week ${s.w}</div>
         <h2 class="${first ? "title-xl" : ""}" style="margin:4px 0">${esc(s.ti)}</h2>
         <div class="chips"><span class="chip ${s.tag === "KEY" ? "key" : ""}">${s.tag}</span><span class="chip">${esc(s.sp)}</span>${s.km ? `<span class="chip">${km1(s.km)} km</span>` : ""}<span class="chip">${s.min} min</span>${stLabel ? `<span class="chip ok">${esc(stLabel)}</span>` : ""}</div>
-        <p>${esc(s.x)}</p>${strava}${lift}
+        <p>${esc(s.x)}</p>${zl}${strava}${lift}
         <form data-log="${s.id}">
           <div class="grid3">
             <div><label for="km-${s.id}">Actual km</label><input id="km-${s.id}" name="km" inputmode="decimal" value="${esc(log.km ?? "")}"></div>
@@ -538,7 +549,11 @@
             <div><label for="md">MDS distance target</label><select id="md" name="md"><option value="">Not decided</option>${[70, 100, 120].map((n) => `<option ${st.mds_distance === n ? "selected" : ""}>${n}</option>`).join("")}</select></div>
             <div><label for="ep">Easy pace (min:sec per km)</label><input id="ep" name="ep" placeholder="6:30" value="${st.easy_pace_s ? mmss(st.easy_pace_s) : ""}"></div>
             <div><label for="tp">Threshold pace (min:sec per km)</label><input id="tp" name="tp" placeholder="5:10" value="${st.threshold_pace_s ? mmss(st.threshold_pace_s) : ""}"></div>
+            <div><label for="mh">Max heart rate (if known)</label><input id="mh" name="mh" inputmode="numeric" placeholder="from a test or race" value="${esc(st.max_hr ?? "")}"></div>
+            <div><label for="lt">Threshold HR / LTHR (if known)</label><input id="lt" name="lt" inputmode="numeric" placeholder="20-min test, last 15 min" value="${esc(st.lthr ?? "")}"></div>
+            <div><label for="rh">Resting heart rate</label><input id="rh" name="rh" inputmode="numeric" placeholder="Apple Watch / Hume" value="${esc(st.resting_hr ?? "")}"></div>
           </div>
+          <p class="sub">Paces update automatically at each monthly calibration (<a href="#/calibration">see Calibration</a>). Heart-rate values you enter here override the estimates.</p>
           <p class="err" id="seterr"></p><div class="row"><button>Save plan settings</button>${link ? `<button type="button" class="secondary" id="calb">Suggest from my Strava</button>` : ""}</div>
         </form></div>
       <div class="card"><h2 style="margin-top:0">Strength</h2><p>Lifts logged in Strength Tracker count toward your strength sessions here automatically.</p>
@@ -583,13 +598,272 @@
       if (!(vf >= 0.3 && vf <= 1.5)) { $("#seterr").textContent = "Volume factor must be between 0.30 and 1.50."; return; }
       const ep = f.ep.value ? parsePace(f.ep.value) : null, tp = f.tp.value ? parsePace(f.tp.value) : null;
       if ((f.ep.value && !ep) || (f.tp.value && !tp)) { $("#seterr").textContent = "Write paces as min:sec, e.g. 6:30."; return; }
-      const row = { user_id: state.user.id, volume_factor: Math.round(vf * 100) / 100, easy_pace_s: ep, threshold_pace_s: tp,
+      const hrv = (v, lo, hi) => { const n = parseInt(v, 10); return n >= lo && n <= hi ? n : null; };
+      const hrs = { max_hr: hrv(f.mh.value, 120, 230), lthr: hrv(f.lt.value, 100, 220), resting_hr: hrv(f.rh.value, 30, 100) };
+      const row = { user_id: state.user.id, volume_factor: Math.round(vf * 100) / 100, easy_pace_s: ep, threshold_pace_s: tp, ...hrs,
         mds_distance: f.md.value ? Number(f.md.value) : null, calibrated_at: $("#cal").innerHTML ? new Date().toISOString() : st.calibrated_at || null, updated_at: new Date().toISOString() };
-      const { error } = await sb.from("training_settings").upsert(row, { onConflict: "user_id" });
+      let { error } = await sb.from("training_settings").upsert(row, { onConflict: "user_id" });
+      if (error && missingSchema(error)) {
+        delete row.max_hr; delete row.lthr; delete row.resting_hr;
+        ({ error } = await sb.from("training_settings").upsert(row, { onConflict: "user_id" }));
+        if (!error) toast("Saved, except heart-rate values: run calibration-setup.sql first");
+      }
       if (error) { $("#seterr").textContent = error.message; return; }
       await loadShared(); toast("Plan settings saved");
     };
     $("#out").onclick = async () => { await sb.auth.signOut(); };
+  }
+
+  // ---------- calibration: monthly, 80/20 + Norwegian ----------
+  const C = window.CALIB;
+  const CAL_EVERY = 28; // days between automatic recalibrations
+  const ACT_COLS = "user_id, sport_type, start_local, distance_m, moving_s, elev_gain_m, avg_hr, max_hr, avg_watts, weighted_watts, name";
+  const OLD_COLS = "user_id, sport_type, start_local, distance_m, moving_s, elev_gain_m, avg_hr, name";
+  const missingSchema = (e) => e && (/does not exist|schema cache|column/i.test(e.message || "") || ["42P01", "42703", "PGRST204", "PGRST205"].includes(e.code));
+  const p2 = (s) => (s ? mmss(s) : "–");
+
+  async function loadCalibData() {
+    const from = addDays(todayStr(), -400);
+    let a = await sb.from("activities").select(ACT_COLS).gte("start_local", from + "T00:00:00").eq("hidden_in_app", false).eq("deleted_in_strava", false).order("start_local");
+    let schemaOk = true;
+    if (a.error && missingSchema(a.error)) { schemaOk = false; a = await sb.from("activities").select(OLD_COLS).gte("start_local", from + "T00:00:00").eq("hidden_in_app", false).eq("deleted_in_strava", false).order("start_local"); }
+    if (a.error) throw a.error;
+    const ids = PLAN.sessions.filter((s) => s.d <= todayStr()).map((s) => s.id);
+    const [l, t, e, c] = await Promise.all([
+      sb.from("session_logs").select("*").in("session_id", ids.length ? ids : ["-"]),
+      sb.from("test_results").select("*"),
+      sb.from("entries").select("user_id, performed_on").gte("performed_on", addDays(todayStr(), -60)),
+      sb.from("calibrations").select("*").order("taken_on"),
+    ]);
+    if (l.error) throw l.error;
+    if (c.error && !missingSchema(c.error)) throw c.error;
+    return { acts: a.data || [], logs: l.data || [], tests: t.data || [], entries: e.error ? [] : e.data || [], cals: c.error ? [] : c.data || [], schemaOk: schemaOk && !c.error };
+  }
+
+  function calibInput(uid, d, asOf) {
+    const acts = d.acts.filter((a) => a.user_id === uid);
+    const logs = d.logs.filter((l) => l.user_id === uid);
+    const ss = sessionsFor(uid).filter((s) => s.d < asOf);
+    const lifts = new Set(d.entries.filter((e) => e.user_id === uid).map((e) => e.performed_on));
+    const { match } = matchUp(ss, acts.filter((a) => a.start_local.slice(0, 10) >= firstDay), lifts);
+    const logMap = Object.fromEntries(logs.map((x) => [x.session_id, x]));
+    const doneIds = ss.filter((s) => DONE_ST.includes(statusOf(s, logMap[s.id], match[s.id]))).map((s) => s.id);
+    return { acts, logs, tests: d.tests.filter((t) => t.user_id === uid), settings: state.settings[uid] || {}, sessions: ss, doneIds, asOf };
+  }
+  const DONE_ST = ["done", "swapped", "auto"];
+
+  // Month-end calibrations for the last 12 months plus today, so progress and the gap have a history from day one.
+  function calibHistory(uid, d) {
+    const today = todayStr(), out = [];
+    const t = parseDay(today);
+    const points = [];
+    for (let m = 12; m >= 1; m--) { const e = new Date(t.getFullYear(), t.getMonth() - m + 1, 0); points.push(iso(e)); }
+    points.push(today);
+    let peakV = null;
+    for (const asOf of points) {
+      const c = C.compute({ ...calibInput(uid, d, asOf), peakV });
+      if (c.thr) peakV = Math.max(peakV || 0, c.thr.v);
+      if (c.vol.runs8 >= 3 || c.thr) out.push(c);
+    }
+    return out;
+  }
+  const compactZones = (c) => c && {
+    asOf: c.asOf, thr: c.thr ? c.thr.pace : null, lthr: c.lthr ? c.lthr.v : null, hrMax: c.hrMax ? c.hrMax.v : null,
+    easy: c.zones.run ? [c.zones.run[1].slow, c.zones.run[1].fast] : null, z2hr: c.zones.hr ? c.zones.hr[1].hi : null,
+    subT: c.zones.norw && c.zones.norw.subT, short: c.zones.norw && c.zones.norw.short, medium: c.zones.norw && c.zones.norw.medium, long: c.zones.norw && c.zones.norw.long,
+    easyCap: c.zones.norw && c.zones.norw.easyCap, readiness: c.readiness.score,
+    tenK: c.thr ? Math.round(C.racePace(c.thr.v, 10)) : null, fiveK: c.thr ? Math.round(C.racePace(c.thr.v, 5)) : null,
+    g: c.thr ? { v: c.thr.v, longFoot8: c.vol.longFoot8, footKm4: c.vol.footKm4 } : null,
+  };
+  const fromCompact = (z) => z && z.g && { thr: { v: z.g.v, pace: z.thr }, vol: { longFoot8: z.g.longFoot8, footKm4: z.g.footKm4 } };
+
+  // Saves my calibration and applies paces and zones. The volume factor only changes when there's no setting yet;
+  // otherwise it's offered on the Calibration page, capped at ±0.10 a month.
+  async function saveMyCalibration(c, source) {
+    const { error } = await sb.from("calibrations").upsert({ user_id: state.user.id, taken_on: todayStr(), source, metrics: c }, { onConflict: "user_id,taken_on" });
+    if (error) throw error;
+    const st = state.settings[state.user.id];
+    const row = { user_id: state.user.id, zones: compactZones(c), calibrated_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    if (c.suggest.easy_pace_s) row.easy_pace_s = clamp3(c.suggest.easy_pace_s, 180, 1200);
+    if (c.suggest.threshold_pace_s) row.threshold_pace_s = clamp3(c.suggest.threshold_pace_s, 150, 900);
+    if (!st) row.volume_factor = c.suggest.volume_factor;
+    const r = await sb.from("training_settings").upsert(row, { onConflict: "user_id" });
+    if (r.error) throw r.error;
+    await loadShared();
+  }
+  const clamp3 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  let autoTried = false;
+  async function maybeAutoCalibrate() {
+    if (autoTried || !state.user || !state.me || !state.links[state.user.id]) return;
+    autoTried = true;
+    try {
+      const last = await sb.from("calibrations").select("taken_on").eq("user_id", state.user.id).order("taken_on", { ascending: false }).limit(1);
+      if (last.error) return; // table not set up yet; the Calibration page explains
+      const lastOn = last.data && last.data[0] && last.data[0].taken_on;
+      if (lastOn && daysTo(lastOn) > -CAL_EVERY) return;
+      if (!lastOn) { try { await callFn("strava-api", { action: "sync", days: 365 }); } catch (_) {} } // first time: pull 12 months with HR and power
+      const d = await loadCalibData();
+      const hist = calibHistory(state.user.id, d);
+      const cur = hist[hist.length - 1];
+      if (!cur || cur.asOf !== todayStr()) return;
+      await saveMyCalibration(cur, "auto");
+      toast("Monthly recalibration done. See Overview → Calibration.");
+    } catch (e) { console.warn("auto calibration", e); }
+  }
+
+  // Small line chart: SVG lines stretch with the width; dots and labels are HTML so they never distort.
+  function lineChart(series, o) {
+    const xs = [...new Set(series.flatMap((s) => s.points.map((p) => p.x)))].sort();
+    if (xs.length < 2) return `<p class="sub">Not enough history yet for a trend.</p>`;
+    const x0 = parseDay(xs[0]), x1 = parseDay(xs[xs.length - 1]);
+    const X = (d) => ((parseDay(d) - x0) / (x1 - x0)) * 100;
+    const yMax = o.yMax || Math.max(...series.flatMap((s) => s.points.map((p) => p.y))) * 1.1 || 1;
+    const Y = (v) => 100 - (v / yMax) * 100;
+    const grid = (o.grid || []).map((g) => `<line x1="0" x2="100" y1="${Y(g)}" y2="${Y(g)}" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"/>`).join("");
+    const bands = (o.bands || []).map((b) => `<rect x="0" width="100" y="${Y(b.hi)}" height="${Y(b.lo) - Y(b.hi)}" fill="${b.fill}" opacity=".18"/>`).join("");
+    const lines = series.map((s) => `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${s.points.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")}"/>`).join("");
+    const dots = series.map((s) => s.points.map((p) => `<span class="dot" style="left:${X(p.x)}%;top:${Y(p.y)}%;background:${s.color}" title="${esc(s.name)} · ${esc(fmtDay(p.x, { month: "short", year: "numeric" }))}: ${esc(o.fmt ? o.fmt(p.y) : p.y)}"></span>`).join("")).join("");
+    // End labels, nudged apart so two close lines don't print on top of each other.
+    const lab = series.map((s) => { const p = s.points[s.points.length - 1]; return { s, p, top: Y(p.y) }; }).sort((a, b) => a.top - b.top);
+    for (let i = 1; i < lab.length; i++) if (lab[i].top - lab[i - 1].top < 14) lab[i].top = lab[i - 1].top + 14;
+    const ends = series.length <= 4 ? lab.map(({ s, p, top }) => `<span class="endlbl" style="top:${top}%">${esc(s.name)} ${esc(o.fmt ? o.fmt(p.y) : p.y)}</span>`).join("") : "";
+    const gl = (o.grid || []).map((g) => `<span class="ylbl" style="top:${Y(g)}%">${esc(o.fmt ? o.fmt(g) : g)}</span>`).join("");
+    const xl = [xs[0], xs[Math.floor(xs.length / 2)], xs[xs.length - 1]].map((d, i) => `<span style="left:${X(d)}%;transform:translateX(${i === 0 ? "0" : i === 2 ? "-100%" : "-50%"})">${esc(fmtDay(d, { month: "short", year: "2-digit" }))}</span>`).join("");
+    return `<div class="lchart"><div class="plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${bands}${grid}${lines}</svg>${dots}${gl}<div class="ends">${ends}</div></div>
+      <div class="wlabels">${xl}</div>
+      ${series.length > 1 ? `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}</div>` : ""}</div>`;
+  }
+
+  const zoneTable = (rows, head) => `<table class="cmp ztab"><thead><tr><th>Zone</th>${head.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+
+  async function viewCalibration() {
+    app.innerHTML = `<p class="muted center pad">Working out everyone's numbers…</p>`;
+    const d = await loadCalibData();
+    const people = state.profiles.filter((p) => state.links[p.id] || state.settings[p.id] || p.id === state.user.id);
+    const H = Object.fromEntries(people.map((p) => [p.id, calibHistory(p.id, d)]));
+    const cur = (uid) => (H[uid].length && H[uid][H[uid].length - 1].asOf === todayStr() ? H[uid][H[uid].length - 1] : null);
+    const lastSaved = (uid) => d.cals.filter((c) => c.user_id === uid).slice(-1)[0];
+    const pair = people.length >= 2 ? [people[0], people[1]] : null;
+
+    // Together
+    let together = "";
+    if (pair) {
+      const g = C.gap(cur(pair[0].id), cur(pair[1].id));
+      const months = H[pair[0].id].map((c) => c.asOf).filter((x) => H[pair[1].id].some((c) => c.asOf === x));
+      const gpts = months.map((x) => ({ x, y: (C.gap(H[pair[0].id].find((c) => c.asOf === x), H[pair[1].id].find((c) => c.asOf === x)) || {}).index })).filter((p) => p.y != null);
+      if (g) {
+        const fast = g.fastIsA ? pair[0] : pair[1], slow = g.fastIsA ? pair[1] : pair[0];
+        const lvlTxt = { close: "Close: you can share most sessions.", manageable: "Manageable: share easy and long sessions at the slower pace; keep quality sessions separate.", wide: "Wide: train mostly apart at your own zones, and do one long session a week together." }[g.level];
+        together = `<div class="card key"><h2 style="margin-top:0">Together gap</h2>
+          <div class="stats">
+            <div class="stat"><span class="sub">Gap index (lower is easier)</span><b>${g.index}</b><span class="sub">${esc(g.level)}</span></div>
+            <div class="stat"><span class="sub">Threshold pace gap</span><b>${g.thrGapS} s/km</b><span class="sub">${esc(slow.display_name)} ${g.speedGapPct}% slower</span></div>
+            <div class="stat"><span class="sub">Endurance gap</span><b>${g.endGapPct}%</b><span class="sub">longest run/hike, 8 wk</span></div>
+            <div class="stat"><span class="sub">Volume gap</span><b>${g.volGapPct}%</b><span class="sub">run + hike km, 4 wk</span></div>
+          </div>
+          <p>${esc(lvlTxt)}</p>
+          <p class="note">Shared pace: <b>${mmss(g.togetherPace)}/km</b>, the middle of ${esc(slow.display_name)}'s 80/20 zone 2. For ${esc(fast.display_name)} that's zone <b>${esc(g.fastZoneAtTogether || "?")}</b>${g.fastZoneAtTogether === "below 1" ? ", recovery-level: count those sessions as easy and keep separate quality days" : ""}. In Peru you'll move at the slower person's sustainable pace, so ${esc(slow.display_name)}'s aerobic base and ${esc(fast.display_name)}'s patience both matter.</p>
+          <h3>Gap over the last 12 months</h3>
+          ${lineChart([{ name: "Gap index", color: "var(--accent)", points: gpts }], { yMax: Math.max(30, ...gpts.map((p) => p.y)) * 1.1, grid: Math.max(...gpts.map((p) => p.y)) > 30 ? [8, 15, 30] : [8, 15], bands: [{ lo: 0, hi: 8, fill: "var(--good)" }], fmt: (v) => Math.round(v) })}
+          <p class="sub">Index = 50% threshold-speed gap + 30% endurance gap + 20% volume gap. Under 8 close, 8–15 manageable, over 15 wide. My heuristic, not a published scale. Shaded band = close.</p></div>`;
+      } else together = `<div class="card"><h2 style="margin-top:0">Together gap</h2><p>Needs a threshold estimate for both of you: Strava connected with at least 4 runs with heart rate in the last 8 weeks, or a 10 km test result.</p></div>`;
+    }
+
+    // Readiness trend
+    const rSeries = people.map((p) => ({ name: p.display_name, color: personColor(p.id), points: H[p.id].filter((c) => c.readiness.score != null).map((c) => ({ x: c.asOf, y: c.readiness.score })) })).filter((s) => s.points.length);
+    const thrSeries = people.map((p) => ({ name: p.display_name, color: personColor(p.id), points: H[p.id].filter((c) => c.thr).map((c) => ({ x: c.asOf, y: Math.round(3600 / c.thr.pace * 10) / 10 })) })).filter((s) => s.points.length);
+
+    const personBlock = (p) => {
+      const c = cur(p.id), mine = p.id === state.user.id, st = state.settings[p.id] || {}, saved = lastSaved(p.id);
+      if (!c) return `<div class="card"><h2 style="margin-top:0"><span class="swatch" style="background:${personColor(p.id)}"></span>${esc(p.display_name)}</h2><p>Not enough data yet: connect Strava and log a few runs.</p></div>`;
+      const z = c.zones, nw = z.norw;
+      const prev3 = H[p.id].find((x) => x.asOf <= addDays(todayStr(), -85) && x.eff);
+      const effTrend = c.eff && prev3 ? Math.round((c.eff.v / prev3.eff.v - 1) * 100) : null;
+      const rows = [];
+      for (let i = 0; i < 7; i++) {
+        const zr = z.run && z.run[i], zh = z.hr && z.hr[i], zb = z.bike && z.bike[i];
+        const name = (zr || zh || zb || {}).z; if (!name) continue;
+        const gray = name === "X" || name === "Y";
+        rows.push(`<tr class="${gray ? "gray" : ""}"><th>${name}${gray ? " <span class='sub'>avoid</span>" : ""}</th><td>${zr ? (zr.fast ? `${mmss(zr.fast)}–${mmss(zr.slow)}` : `< ${mmss(zr.slow)}`) : "–"}</td><td>${zh ? (zh.hi ? `${zh.lo}–${zh.hi}` : `> ${zh.lo}`) : "–"}</td>${z.bike ? `<td>${zb.hi ? `${zb.lo}–${zb.hi}` : `> ${zb.lo}`}</td>` : ""}</tr>`);
+      }
+      const intens = c.intensity ? `<div class="mix" role="img" aria-label="Intensity split"><i style="flex:${c.intensity.low};background:var(--sea)" title="Low ${Math.round(c.intensity.low * 100)}%"></i><i style="flex:${c.intensity.mid};background:var(--s4)" title="Moderate ${Math.round(c.intensity.mid * 100)}%"></i><i style="flex:${c.intensity.high};background:var(--accent)" title="High ${Math.round(c.intensity.high * 100)}%"></i></div>
+        <div class="legend"><span><i style="background:var(--sea)"></i>Low (zones 1–2) ${Math.round(c.intensity.low * 100)}%</span><span><i style="background:var(--s4)"></i>Moderate (X–3) ${Math.round(c.intensity.mid * 100)}%</span><span><i style="background:var(--accent)"></i>High (Y–5) ${Math.round(c.intensity.high * 100)}%</span></div>
+        <p class="sub">Last 4 weeks, ${c.intensity.minutes} min, by ${esc(c.intensity.method)} on whole-activity averages (intervals get under-counted as moderate). Target: about 80% low.</p>` : `<p class="sub">No heart-rate or pace data in the last 4 weeks.</p>`;
+      const sugg = mine ? (() => {
+        const diffs = [];
+        if (c.suggest.volume_factor !== Number(st.volume_factor || 1)) diffs.push(`volume factor ${Number(st.volume_factor || 1).toFixed(2)} → <b>${c.suggest.volume_factor.toFixed(2)}</b>`);
+        if (c.suggest.easy_pace_s && c.suggest.easy_pace_s !== st.easy_pace_s) diffs.push(`easy pace ${p2(st.easy_pace_s)} → <b>${mmss(c.suggest.easy_pace_s)}</b>`);
+        if (c.suggest.threshold_pace_s && c.suggest.threshold_pace_s !== st.threshold_pace_s) diffs.push(`threshold pace ${p2(st.threshold_pace_s)} → <b>${mmss(c.suggest.threshold_pace_s)}</b>`);
+        return diffs.length ? `<div class="note">Today's calibration suggests: ${diffs.join(", ")}. Paces update automatically each month; the volume factor moves at most ±0.10 a month, and only when you tap Apply.
+          <div class="row" style="margin-top:8px"><button class="sea" id="applyvf">Apply all</button></div></div>` : `<p class="sub">Your plan settings match today's calibration.</p>`;
+      })() : "";
+      return `<div class="card"><div class="spread"><h2 style="margin:0"><span class="swatch" style="background:${personColor(p.id)}"></span>${esc(p.display_name)}</h2>
+          <span class="sub">${saved ? `last saved ${esc(fmtDay(saved.taken_on, { month: "short", day: "numeric" }))} · next ~${esc(fmtDay(addDays(saved.taken_on, CAL_EVERY), { month: "short", day: "numeric" }))}` : "never saved"}</span></div>
+        <div class="stats" style="margin-top:10px">
+          <div class="stat"><span class="sub">MDS readiness</span><b>${c.readiness.score ?? "–"}<small>/100</small></b>${c.readiness.score != null ? `<div class="bar"><i style="width:${c.readiness.score}%"></i></div>` : ""}</div>
+          <div class="stat"><span class="sub">Threshold pace</span><b>${c.thr ? mmss(c.thr.pace) : "–"}</b><span class="sub">12-mo best ${p2(c.peakPace)}</span></div>
+          <div class="stat"><span class="sub">LTHR · max HR</span><b>${c.lthr ? c.lthr.v : "–"} · ${c.hrMax ? c.hrMax.v : "–"}</b><span class="sub">bpm</span></div>
+          <div class="stat"><span class="sub">Aerobic efficiency</span><b>${c.eff ? c.eff.v.toFixed(2) : "–"}</b><span class="sub">m per heartbeat, easy runs${effTrend != null ? ` · ${effTrend >= 0 ? "+" : ""}${effTrend}% vs 3 mo` : ""}</span></div>
+        </div>
+        <details class="src"><summary class="sub">Where these numbers come from</summary><ul class="sub">
+          <li>Threshold pace: ${esc(c.thr ? c.thr.src : "not enough data")}</li><li>LTHR: ${esc(c.lthr ? c.lthr.src : "not enough data. Enter it on Me, or do a 20-min test")}</li>
+          <li>Max HR: ${esc(c.hrMax ? c.hrMax.src : "unknown")}</li><li>Bike FTP: ${esc(c.ftp ? `${c.ftp.v} W, ${c.ftp.src}` : "no power data; Jan 8 test")}</li>
+          <li>Swim: ${esc(c.swim ? `${mmss(c.swim.v)}/100 m, ${c.swim.src}` : "no swims; Jan 9 test")}</li>
+          <li>Inputs: ${c.inputs.activities} activities in 12 months, ${c.inputs.runs16} runs in 16 weeks (${c.inputs.withHr} with HR)${c.inputs.tests.length ? `, tests: ${esc(c.inputs.tests.join(", "))}` : ""}.</li></ul></details>
+        ${sugg}
+        <h3 style="margin-top:14px">80/20 zones</h3>
+        ${z.run || z.hr ? zoneTable(rows, ["Run pace /km", "Run HR", ...(z.bike ? ["Bike W"] : [])]) : `<p class="sub">Needs a threshold pace or LTHR.</p>`}
+        <p class="sub">Easy days: zones 1–2${z.hr ? ` (HR under ${z.hr[1].hi})` : ""}. Fitzgerald's rule: about 80% of time in zones 1–2, and stay out of X and Y.</p>
+        ${nw ? `<h3 style="margin-top:14px">Norwegian sub-threshold</h3>
+        <div class="stats">
+          <div class="stat"><span class="sub">Sub-threshold HR</span><b>${nw.subT ? `${nw.subT[0]}–${nw.subT[1]}` : "–"}</b><span class="sub">80–87% max HR, capped under LTHR${nw.subTasLTHR ? ` · ${nw.subTasLTHR[0]}–${nw.subTasLTHR[1]}% LTHR` : ""}</span></div>
+          <div class="stat"><span class="sub">Short reps · 8–12 × 3 min</span><b>${p2(nw.short)}</b><span class="sub">≈ 15K pace, 60 s rest</span></div>
+          <div class="stat"><span class="sub">Medium · 4–6 × 6 min</span><b>${p2(nw.medium)}</b><span class="sub">≈ half pace, 60–90 s</span></div>
+          <div class="stat"><span class="sub">Long · 3–4 × 10 min</span><b>${nw.long ? `${mmss(nw.long[0])}–${mmss(nw.long[1])}` : "–"}</b><span class="sub">≈ 30K–marathon pace</span></div>
+        </div>
+        <p class="sub">Easy runs under ${nw.easyCap || "–"} bpm (70% max HR), long run ${nw.longRun ? `${nw.longRun[0]}–${nw.longRun[1]}` : "–"} bpm. Heart rate is the cap: if pace and HR disagree (heat, sand, pack), follow HR. In 80/20 terms this band sits in upper zone 2 to zone X/3, so it counts toward your 20%.</p>` : ""}
+        <h3 style="margin-top:14px">Intensity split</h3>${intens}
+        ${c.rpeEasy != null ? `<p class="sub">From RPE logs: ${Math.round(c.rpeEasy * 100)}% of ${c.rpeN} sessions at RPE ≤ 4.</p>` : ""}
+        <h3 style="margin-top:14px">Readiness breakdown</h3>
+        <ul class="list">${c.readiness.parts.map((x) => `<li><div class="item"><span style="flex:1"><div>${esc(x.label)}</div>${x.v != null ? `<div class="bar"><i style="width:${Math.min(100, (x.v / x.target) * 100)}%"></i></div>` : ""}</span>
+          <span class="sub" style="white-space:nowrap">${x.v == null ? "no data" : x.unit === "share" ? `${Math.round(x.v * 100)}% / ${Math.round(x.target * 100)}%` : x.unit === "ratio" ? `${Math.round(x.v * 100)}%` : `${km1(x.v)} / ${km1(x.target)} ${x.unit}`} · ${x.w} pts</span></div></li>`).join("")}</ul>
+      </div>`;
+    };
+
+    app.innerHTML = `<div class="spread"><h1>Calibration</h1><a class="sub" href="#/overview">‹ Overview</a></div>
+      <p class="sub">Recalibrates automatically every ${CAL_EVERY} days when each of you opens the app, from Strava (12 months), test results, RPE and anything entered on Me. Zones follow 80/20 Endurance; quality sessions use Norwegian sub-threshold targets.</p>
+      ${!d.schemaOk ? `<div class="note"><b>One-time setup needed:</b> run <code>supabase/calibration-setup.sql</code> in Supabase → SQL Editor. Until then the numbers show here but aren't saved, and heart-rate maximum and power aren't stored.</div>` : ""}
+      <div class="row"><button id="recal">Recalibrate me now</button>${state.links[state.user.id] ? `<button class="secondary" id="pull">Load 12 months from Strava</button>` : ""}</div>
+      ${together}
+      <div class="card"><h2 style="margin-top:0">MDS readiness over time</h2>
+        ${rSeries.length ? lineChart(rSeries, { yMax: 100, grid: [25, 50, 75], fmt: (v) => Math.round(v) }) : `<p class="sub">No data yet.</p>`}
+        <p class="sub">Score out of 100 against race-ready references: longest run/hike vs 43 km (30 pts), weekly run + hike km vs 55 km × your volume factor (25), consistency (15), threshold vs your 12-month best (20), easy share vs 80% (10). Month-end values are rebuilt from Strava, so the history is there from day one.</p>
+        <h3>Threshold speed (km/h)</h3>
+        ${thrSeries.length ? lineChart(thrSeries, { grid: [], fmt: (v) => v.toFixed(1) }) : `<p class="sub">No data yet.</p>`}</div>
+      ${people.map(personBlock).join("")}
+      <details class="card"><summary><b>Methods and sources</b></summary>
+        <p class="sub"><b>80/20 Endurance (Matt Fitzgerald):</b> run HR zones as % of LTHR (1: 72–81, 2: 81–90, X: 90–95, 3: 95–100, Y: 100–102, 4: 102–105, 5: >105); pace zones as % of threshold speed (1: 60–76, 2: 76–87, X: 87–93, 3: 93–100, Y: 100–102, 4: 102–115, 5: >115); bike as % of FTP. Threshold from the 20-min test, a recent race, or here from Strava. Source: 8020endurance.com zone calculator.</p>
+        <p class="sub"><b>Norwegian method, "singles" version:</b> 2–3 sub-threshold sessions a week at about 80–87% max HR, everything else easy (under ~70% max HR). Short reps at ~15K pace, medium at half pace, long at 30K–marathon pace. The elite version uses lactate (about 2–3 mmol/L) and two sessions a day; we use heart rate. Sources: Polar's sub-threshold guide; Fitzgerald on TrainingPeaks.</p>
+        <p class="sub"><b>Estimates I made:</b> threshold from Strava uses heart-rate reserve scaling of easy and steady runs (or Riegel's formula on your best run); LTHR from your hardest 20–75 min run; the readiness weights and gap index are my own scoring. Tests (Jan 8–9, mid-March) replace the estimates as soon as you enter them on Races.</p></details>`;
+
+    $("#recal").onclick = async (ev) => {
+      ev.target.disabled = true;
+      try { const c = cur(state.user.id); if (!c) throw new Error("Not enough data to calibrate yet."); if (!d.schemaOk) throw new Error("Run calibration-setup.sql first."); await saveMyCalibration(c, "manual"); toast("Calibration saved"); viewCalibration(); }
+      catch (e) { fail(e, "recal"); ev.target.disabled = false; }
+    };
+    const pull = $("#pull");
+    if (pull) pull.onclick = async () => { pull.disabled = true; try { const r = await callFn("strava-api", { action: "sync", days: 365 }); toast(`Loaded ${r.count} activities`); viewCalibration(); } catch (e) { fail(e, "pull"); pull.disabled = false; } };
+    const ap = $("#applyvf");
+    if (ap) ap.onclick = async () => {
+      const c = cur(state.user.id);
+      const row = { user_id: state.user.id, volume_factor: c.suggest.volume_factor, updated_at: new Date().toISOString() };
+      if (c.suggest.easy_pace_s) row.easy_pace_s = c.suggest.easy_pace_s;
+      if (c.suggest.threshold_pace_s) row.threshold_pace_s = c.suggest.threshold_pace_s;
+      const { error } = await sb.from("training_settings").upsert(row, { onConflict: "user_id" });
+      if (error) return fail(error, "apply");
+      await loadShared(); toast("Plan settings updated"); viewCalibration();
+    };
   }
 
   // ---------- overview: the big picture for everyone ----------
@@ -681,6 +955,7 @@
     const flags = [];
     const st = state.settings[uid];
     if (!state.links[uid]) flags.push(["red", "Strava not connected: nothing syncs, so every number here stays empty.", "#/me"]);
+    if (st && st.zones && daysTo(st.zones.asOf) < -CAL_EVERY - 7) flags.push(["info", `Last calibration ${fmtDay(st.zones.asOf)}: it refreshes next time they open the app.`, "#/calibration"]);
     if (!st) flags.push(["amber", "Plan not calibrated: still on the default ×1.00 volume and no paces. Me → Suggest from my Strava.", "#/me"]);
     else if (!st.mds_distance) flags.push(["info", "MDS distance (70 / 100 / 120 km) not chosen yet. The October pack rehearsal is the go/no-go.", "#/me"]);
     const from14 = addDays(today, -14);
@@ -707,6 +982,19 @@
     }
 
     return { uid, ss, due, done, keyDue, keyDone, weeks, runToDate, planToDate, avg4, longRun, longHike, nextLong, mix, mixTotal, rpes, tests, kitTot, kitOk, flags };
+  }
+
+  function calibCard(people) {
+    const zs = people.map((p) => ({ p, z: (state.settings[p.id] || {}).zones }));
+    const any = zs.some((x) => x.z);
+    let gapTxt = "";
+    if (zs.length >= 2 && zs[0].z && zs[1].z) {
+      const g = C.gap(fromCompact(zs[0].z), fromCompact(zs[1].z));
+      if (g) gapTxt = `<div class="stat"><span class="sub">Together gap</span><b>${g.index}</b><span class="sub">${esc(g.level)} · ${g.thrGapS} s/km at threshold</span></div>`;
+    }
+    return `<a class="card cardlink" href="#/calibration"><div class="spread"><h2 style="margin:0">Calibration</h2><span class="sub">80/20 + Norwegian ›</span></div>
+      ${any ? `<div class="stats" style="margin-top:10px">${zs.map(({ p, z }) => `<div class="stat"><span class="sub"><span class="swatch" style="background:${personColor(p.id)}"></span>${esc(p.display_name)} · readiness</span><b>${z && z.readiness != null ? z.readiness : "–"}<small>/100</small></b><span class="sub">${z ? `threshold ${p2(z.thr)}/km · ${esc(fmtDay(z.asOf, { month: "short", day: "numeric" }))}` : "not calibrated yet"}</span></div>`).join("")}${gapTxt}</div>`
+        : `<p>Not calibrated yet. Open it to work out zones, readiness and the gap between you.</p>`}</a>`;
   }
 
   async function viewOverview() {
@@ -738,6 +1026,7 @@
       ...PLAN.tests.filter((x) => !PLAN.races.some((r) => r.d === x.d)).map((x) => ({ d: x.d, n: x.n, s: "test" })),
       ...PLAN.phases.map((p) => ({ d: p.a, n: `${p.n} starts`, s: "" })),
       { d: addDays(lastDay, 1), n: "Phase 2 sessions needed in the app", s: `loaded only through ${fmtDay(lastDay)}` },
+      ...people.filter((p) => (state.settings[p.id] || {}).zones).map((p) => ({ d: addDays(state.settings[p.id].zones.asOf, CAL_EVERY), n: `${p.display_name}: monthly recalibration`, s: "automatic when they open the app" })),
     ].filter((x) => x.d >= today).sort((x, y) => (x.d < y.d ? -1 : 1)).slice(0, 6);
 
     const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -785,6 +1074,7 @@
         <p class="sub">Phases shaded orange, MDS week in teal, races as ticks. Hover or tap a segment for dates.</p>
       </div>
 
+      ${calibCard(people)}
       <h2>Gaps and flags</h2>
       <div class="card" style="padding:2px 14px"><ul class="list">${allFlags.length ? allFlags.map(({ p, f }) => `<li><a href="${f[2]}"><span class="flag ${f[0]}" aria-label="${f[0] === "red" ? "Serious" : f[0] === "amber" ? "Watch" : "Info"}">${flagIcon[f[0]]}</span><span style="flex:1"><b>${esc(p.display_name)}</b> · ${f[1]}</span><span class="sub">›</span></a></li>`).join("")
         : `<li><div class="item"><span class="flag good">✓</span><span style="flex:1">No gaps right now. Keep stacking easy weeks.</span></div></li>`}</ul></div>
@@ -832,6 +1122,7 @@
         } catch (e) { fail(e, "load"); }
       } else { state.me = null; state.profiles = []; state.settings = {}; state.links = {}; }
       route();
+      if (state.user) maybeAutoCalibrate();
     }, 0);
   });
 })();
