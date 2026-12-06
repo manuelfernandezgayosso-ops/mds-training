@@ -146,9 +146,9 @@
     const [path, query] = hash.split("?");
     const params = new URLSearchParams(query || "");
     const part = path.split("/").filter(Boolean)[0] || "";
-    const nav = { "": "today", week: "week", activity: "activity", races: "races", kit: "kit", me: "me" }[part] || "today";
+    const nav = { "": "today", week: "week", overview: "overview", activity: "activity", races: "races", kit: "kit", me: "me" }[part] || "today";
     document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === nav));
-    const views = { "": () => viewToday(params.get("d")), week: viewWeek, activity: viewActivity, races: viewRaces, kit: viewKit, me: () => viewMe(params.get("strava")) };
+    const views = { "": () => viewToday(params.get("d")), week: viewWeek, overview: viewOverview, activity: viewActivity, races: viewRaces, kit: viewKit, me: () => viewMe(params.get("strava")) };
     Promise.resolve((views[part] || views[""])()).catch((e) => { fail(e, "view"); app.innerHTML = `<div class="card"><p>Couldn't load this page.</p><a class="btn secondary" href="#/">Back to today</a></div>`; });
   }
   window.addEventListener("hashchange", route);
@@ -590,6 +590,223 @@
       await loadShared(); toast("Plan settings saved");
     };
     $("#out").onclick = async () => { await sb.auth.signOut(); };
+  }
+
+  // ---------- overview: the big picture for everyone ----------
+  const SEASON_END = "2027-12-04";
+  const DONE = ["done", "swapped", "auto"];
+  const SPORT_ORDER = ["Run", "Bike", "Swim", "Strength", "Hike", "Other"];
+  const SPORT_VAR = { Run: "--s1", Bike: "--s2", Swim: "--s3", Strength: "--s4", Hike: "--muted", Other: "--line" };
+
+  function seasonTimeline(today) {
+    const a = parseDay(firstDay), z = parseDay(SEASON_END), span = z - a;
+    const x = (s) => Math.max(0, Math.min(100, ((parseDay(s) - a) / span) * 100));
+    const segs = PLAN.phases.map((p, i) => `<rect x="${x(p.a)}%" y="18" width="${Math.max(0.3, x(addDays(p.b, 1)) - x(p.a) - 0.3)}%" height="16" rx="3" fill="var(--accent)" opacity="${[0.85, 0.6, 0.2, 0.45, 0.75, 0.3][i] || 0.4}"><title>${esc(p.n)}: ${esc(fmtDay(p.a))} – ${esc(fmtDay(p.b))}</title></rect>`).join("");
+    const race = `<rect x="${x("2027-11-27")}%" y="18" width="${100 - x("2027-11-27")}%" height="16" rx="3" fill="var(--sea)"><title>MDS 120 Peru, Nov 27 – Dec 4</title></rect>`;
+    const marks = PLAN.races.map((r) => `<g><line x1="${x(r.d)}%" x2="${x(r.d)}%" y1="36" y2="44" stroke="var(--text)" stroke-width="2"/><title>${esc(r.n)} · ${esc(fmtDay(r.d))}</title></g>`).join("");
+    const t = today < firstDay ? null : x(today);
+    const now = t == null ? "" : `<line x1="${t}%" x2="${t}%" y1="10" y2="40" stroke="var(--text)" stroke-width="2"/><text x="${t}%" y="8" text-anchor="${t > 85 ? "end" : t < 10 ? "start" : "middle"}" font-size="11" font-weight="700" fill="var(--text)">Today</text>`;
+    const lbl = (s, txt, anchor) => `<text x="${x(s)}%" y="12" text-anchor="${anchor}" font-size="11" fill="var(--muted)">${esc(txt)}</text>`;
+    return `<svg class="timeline" width="100%" height="46" role="img" aria-label="Season timeline from ${esc(fmtDay(firstDay))} to Dec 4, 2027">
+      ${segs}${race}${marks}${now}</svg>
+      <svg class="timeline" width="100%" height="16" aria-hidden="true">${lbl(firstDay, "Dec 7", "start")}${lbl("2027-05-30", "Half May 30", "middle")}${lbl(SEASON_END, "MDS Nov 27", "end")}</svg>`;
+  }
+
+  function weeklyChart(weeks, color) {
+    const W = 100, H = 110, top = 8, base = 88;
+    const max = Math.max(10, ...weeks.map((w) => Math.max(w.plan, w.act))) * 1.1;
+    const n = weeks.length, slot = W / n, bw = slot * 0.62;
+    const y = (v) => base - ((base - top) * v) / max;
+    const gridV = max > 60 ? 20 : 10;
+    let grid = "";
+    for (let g = gridV; g < max; g += gridV) grid += `<line x1="0" x2="${W}" y1="${y(g)}" y2="${y(g)}" stroke="var(--line)" stroke-width="0.4" vector-effect="non-scaling-stroke"/>`;
+    const bars = weeks.map((w, i) => {
+      const cx = i * slot + (slot - bw) / 2;
+      const plan = w.plan ? `<rect x="${cx}" y="${y(w.plan)}" width="${bw}" height="${base - y(w.plan)}" rx="1" fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="3 2" vector-effect="non-scaling-stroke"/>` : "";
+      const act = w.act ? `<rect x="${cx + bw * 0.18}" y="${y(w.act)}" width="${bw * 0.64}" height="${Math.max(0.5, base - y(w.act))}" rx="1" fill="${color}" ${w.future ? 'opacity=".35"' : ""}/>` : "";
+      const hit = `<rect x="${i * slot}" y="0" width="${slot}" height="${base}" fill="transparent"><title>Week of ${esc(fmtDay(w.start, { month: "short", day: "numeric" }))}: ${km1(w.act)} km run (Strava + logs)${w.plan ? ` · plan ${km1(w.plan)} km` : " · before plan / not loaded"}</title></rect>`;
+      return plan + act + (w.current ? `<rect x="${i * slot}" y="${base + 1}" width="${slot}" height="2" fill="var(--text)"/>` : "") + hit;
+    }).join("");
+    const labels = weeks.map((w, i) => (i % 2 === 0 || n <= 8 ? `<span style="left:${((i + 0.5) / n) * 100}%">${esc(fmtDay(w.start, { month: "short", day: "numeric" }))}</span>` : "")).join("");
+    return `<div class="wchart"><svg viewBox="0 0 ${W} ${H - 16}" preserveAspectRatio="none" width="100%" height="120" role="img" aria-label="Weekly run km, actual vs plan">${grid}${bars}</svg>
+      <div class="wlabels">${labels}</div>
+      <div class="legend"><span><i style="background:${color}"></i>Actual run km</span><span><i class="dash"></i>Plan</span><span class="sub">Gridlines every ${gridV} km</span></div></div>`;
+  }
+
+  function personPicture(uid, d) {
+    const today = todayStr();
+    const ss = sessionsFor(uid);
+    const logs = Object.fromEntries(d.logs.filter((l) => l.user_id === uid).map((l) => [l.session_id, l]));
+    const acts = d.acts.filter((a) => a.user_id === uid);
+    const lifts = new Set(d.entries.filter((e) => e.user_id === uid).map((e) => e.performed_on));
+    const inPlan = acts.filter((a) => a.start_local.slice(0, 10) >= firstDay);
+    const { match } = matchUp(ss.filter((s) => s.d <= today), inPlan, lifts);
+    const stOf = (s) => statusOf(s, logs[s.id], match[s.id]);
+    const due = ss.filter((s) => s.d < today || (s.d === today && DONE.includes(stOf(s))));
+    const done = due.filter((s) => DONE.includes(stOf(s)));
+    const keyDue = due.filter((s) => s.tag === "KEY"), keyDone = keyDue.filter((s) => DONE.includes(stOf(s)));
+    const runKm = (a) => (catOfSport(a.sport_type) === "Run" ? (a.distance_m || 0) / 1000 : 0);
+    // Run km per week: Strava runs + manual km on run sessions with no Strava match.
+    const manualRun = (from, to) => ss.filter((s) => s.sp === "Run" && s.d >= from && s.d <= to && !(match[s.id] && match[s.id].distance_m) && logs[s.id] && logs[s.id].km != null).reduce((t, s) => t + Number(logs[s.id].km), 0);
+    const actRun = (from, to) => acts.filter((a) => { const k = a.start_local.slice(0, 10); return k >= from && k <= to; }).reduce((t, a) => t + runKm(a), 0) + manualRun(from, to);
+    const planRun = (from, to) => ss.filter((s) => s.d >= from && s.d <= to).reduce((t, s) => t + (s.km || 0), 0);
+
+    const curW = monday(today);
+    const weeks = [];
+    for (let w = addDays(monday(firstDay), -28); w <= monday(lastDay); w = addDays(w, 7)) {
+      const e = addDays(w, 6);
+      weeks.push({ start: w, plan: planRun(w, e), act: w <= today ? actRun(w, e < today ? e : today) : 0, current: w === curW, future: w > today });
+    }
+    const runToDate = today >= firstDay ? actRun(firstDay, today) : 0;
+    const planToDate = planRun(firstDay, addDays(today, -1)) + due.filter((s) => s.d === today).reduce((t, s) => t + (s.km || 0), 0);
+    const from28 = addDays(today, -27);
+    const last28 = acts.filter((a) => a.start_local.slice(0, 10) >= from28);
+    const avg4 = actRun(from28, today) / 4;
+    const longest = (cat, list) => list.filter((a) => catOfSport(a.sport_type) === cat).reduce((m, a) => (a.distance_m > (m ? m.distance_m : 0) ? a : m), null);
+    const longRun = longest("Run", last28), longHike = longest("Hike", acts);
+    const nextLong = ss.find((s) => s.d >= today && s.sp === "Run" && /long/i.test(s.ti));
+    const mix = {};
+    for (const a of last28) { const c = catOfSport(a.sport_type); mix[c] = (mix[c] || 0) + (a.moving_s || 0) / 3600; }
+    for (const s of ss) if (s.sp === "Strength" && s.d >= from28 && s.d <= today && match[s.id] && match[s.id].lifts && !last28.some((a) => a.start_local.slice(0, 10) === s.d && catOfSport(a.sport_type) === "Strength")) mix.Strength = (mix.Strength || 0) + s.min / 60;
+    const mixTotal = Object.values(mix).reduce((t, v) => t + v, 0);
+    const rpes = Object.values(logs).filter((l) => l.rpe && l.updated_at && l.updated_at.slice(0, 10) >= from28).map((l) => l.rpe);
+    const tests = d.tests.filter((t) => t.user_id === uid && t.result);
+    const kitRows = d.kit.filter((k) => k.user_id === uid);
+    const removed = new Set(kitRows.filter((k) => k.removed).map((k) => k.item_key));
+    const builtIn = Object.entries(PLAN.kit).flatMap(([g, arr]) => arr.map((n) => g + "|" + n)).filter((k) => !removed.has(k));
+    const custom = kitRows.filter((k) => k.item_key.startsWith("custom:") && !k.removed);
+    const kitTot = builtIn.length + custom.length, kitOk = kitRows.filter((k) => k.checked && !k.removed).length;
+
+    // Gaps and flags, most serious first.
+    const flags = [];
+    const st = state.settings[uid];
+    if (!state.links[uid]) flags.push(["red", "Strava not connected: nothing syncs, so every number here stays empty.", "#/me"]);
+    if (!st) flags.push(["amber", "Plan not calibrated: still on the default ×1.00 volume and no paces. Me → Suggest from my Strava.", "#/me"]);
+    else if (!st.mds_distance) flags.push(["info", "MDS distance (70 / 100 / 120 km) not chosen yet. The October pack rehearsal is the go/no-go.", "#/me"]);
+    const from14 = addDays(today, -14);
+    const recent = due.filter((s) => s.d >= from14);
+    const missedKey = recent.filter((s) => s.tag === "KEY" && !DONE.includes(stOf(s)));
+    if (missedKey.length >= 2) flags.push(["red", `${missedKey.length} KEY sessions missed in the last 2 weeks (${missedKey.map((s) => `${esc(s.ti)} ${esc(fmtDay(s.d, { month: "short", day: "numeric" }))}`).join(", ")}). Don't make them up; protect the next ones.`, "#/week"]);
+    else if (missedKey.length === 1) flags.push(["amber", `1 KEY session missed in the last 2 weeks: ${esc(missedKey[0].ti)} (${esc(fmtDay(missedKey[0].d))}).`, `#/?d=${missedKey[0].d}`]);
+    for (const sp of ["Run", "Bike", "Swim", "Strength"]) {
+      const planned = recent.filter((s) => s.sp === sp);
+      if (planned.length && !planned.some((s) => DONE.includes(stOf(s)))) flags.push(["amber", `No ${sp.toLowerCase()} done in the last 2 weeks (${planned.length} planned).`, "#/week"]);
+    }
+    const lastW = addDays(curW, -7);
+    if (lastW >= monday(firstDay)) {
+      const p = planRun(lastW, addDays(lastW, 6)), a = actRun(lastW, addDays(lastW, 6));
+      if (p && a > p * 1.15) flags.push(["amber", `Last week's running was ${km1(a)} km vs ${km1(p)} planned (+${Math.round((a / p - 1) * 100)}%). Watch calves and Achilles.`, "#/week"]);
+    }
+    for (const t of PLAN.tests) {
+      const r = d.tests.find((x) => x.user_id === uid && x.test_id === t.id && x.result);
+      if (!r && t.d < today) flags.push(["amber", `${esc(t.n)} was due ${esc(fmtDay(t.d))}: no result entered.`, "#/races"]);
+    }
+    if (rpes.length >= 4) {
+      const easy = rpes.filter((r) => r <= 5).length / rpes.length;
+      if (easy < 0.7) flags.push(["amber", `Only ${Math.round(easy * 100)}% of logged sessions in the last 4 weeks were RPE ≤ 5 (target ≈ 80% easy). Estimate from your RPE logs.`, "#/week"]);
+    }
+
+    return { uid, ss, due, done, keyDue, keyDone, weeks, runToDate, planToDate, avg4, longRun, longHike, nextLong, mix, mixTotal, rpes, tests, kitTot, kitOk, flags };
+  }
+
+  async function viewOverview() {
+    app.innerHTML = `<p class="muted center pad">Loading…</p>`;
+    const today = todayStr();
+    const from = addDays(monday(firstDay), -56);
+    const to = today < from ? from : today;
+    const ids = PLAN.sessions.filter((s) => s.d <= to).map((s) => s.id);
+    const [l, a, e, t, k] = await Promise.all([
+      sb.from("session_logs").select("*").in("session_id", ids.length ? ids : ["-"]),
+      sb.from("activities").select("user_id, sport_type, start_local, distance_m, moving_s, name").gte("start_local", from + "T00:00:00").lte("start_local", to + "T23:59:59")
+        .eq("hidden_in_app", false).eq("deleted_in_strava", false).order("start_local"),
+      sb.from("entries").select("user_id, performed_on").gte("performed_on", from).lte("performed_on", to),
+      sb.from("test_results").select("*"),
+      sb.from("kit_items").select("user_id, item_key, checked, removed"),
+    ]);
+    for (const r of [l, a, t, k]) if (r.error) throw r.error;
+    const d = { logs: l.data || [], acts: a.data || [], entries: e.error ? [] : e.data || [], tests: t.data || [], kit: k.data || [] };
+    const people = state.profiles.filter((p) => p.id === state.user.id || state.settings[p.id] || state.links[p.id] || d.logs.some((x) => x.user_id === p.id) || d.acts.some((x) => x.user_id === p.id));
+    const pics = people.map((p) => ({ p, s: personPicture(p.id, d) }));
+
+    const totalDays = daysTo(SEASON_END) - daysTo(firstDay) + 1;
+    const dayN = today < firstDay ? 0 : Math.min(totalDays, 1 - daysTo(firstDay));
+    const ph = phaseOf(today);
+    const mds = PLAN.races.find((r) => r.a);
+    const weekN = today < firstDay ? 0 : Math.floor((parseDay(today) - parseDay(monday(firstDay))) / 6048e5) + 1;
+    const upcoming = [
+      ...PLAN.races.map((r) => ({ d: r.d, n: r.n, s: r.est ? "date estimated" : "" })),
+      ...PLAN.tests.filter((x) => !PLAN.races.some((r) => r.d === x.d)).map((x) => ({ d: x.d, n: x.n, s: "test" })),
+      ...PLAN.phases.map((p) => ({ d: p.a, n: `${p.n} starts`, s: "" })),
+      { d: addDays(lastDay, 1), n: "Phase 2 sessions needed in the app", s: `loaded only through ${fmtDay(lastDay)}` },
+    ].filter((x) => x.d >= today).sort((x, y) => (x.d < y.d ? -1 : 1)).slice(0, 6);
+
+    const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+    const meter = (a, b, over) => `<div class="bar"><i class="${over ? "over" : ""}" style="width:${b ? Math.min(100, (a / b) * 100) : 0}%"></i></div>`;
+    const flagIcon = { red: "●", amber: "▲", info: "i" };
+
+    const personCard = ({ p, s }) => {
+      const color = personColor(p.id);
+      const started = today >= firstDay;
+      const mixBar = s.mixTotal ? `<div class="mix" role="img" aria-label="Training time by sport, last 4 weeks">${SPORT_ORDER.filter((c) => s.mix[c]).map((c) => `<i style="flex:${s.mix[c]};background:var(${SPORT_VAR[c]})" title="${c}: ${km1(s.mix[c])} h"></i>`).join("")}</div>
+        <div class="legend">${SPORT_ORDER.filter((c) => s.mix[c]).map((c) => `<span><i style="background:var(${SPORT_VAR[c]})"></i>${c} ${km1(s.mix[c])} h</span>`).join("")}</div>` : `<p class="sub">No activities in the last 4 weeks.</p>`;
+      const ladder = s.longRun ? s.longRun.distance_m / 1000 : 0;
+      return `<div class="card"><div class="spread"><h2 style="margin:0"><span class="swatch" style="background:${color}"></span>${esc(p.display_name)}</h2>
+        <span class="sub">${state.links[p.id] ? "Strava ✓" : "No Strava"} · plan ×${factorOf(p.id).toFixed(2)}${(state.settings[p.id] || {}).mds_distance ? ` · MDS ${state.settings[p.id].mds_distance} km` : ""}</span></div>
+        <div class="stats" style="margin-top:10px">
+          ${started ? `<div class="stat"><span class="sub">Sessions done to date</span><b>${s.done.length} / ${s.due.length}</b>${meter(s.done.length, s.due.length)}</div>
+          <div class="stat"><span class="sub">KEY sessions</span><b>${s.keyDone.length} / ${s.keyDue.length}</b>${meter(s.keyDone.length, s.keyDue.length)}</div>
+          <div class="stat"><span class="sub">Run km since Dec 7 · actual / plan</span><b>${km1(s.runToDate)} / ${km1(s.planToDate)}</b>${meter(s.runToDate, s.planToDate, s.runToDate > s.planToDate * 1.15)}</div>`
+          : `<div class="stat"><span class="sub">Plan starts</span><b>${esc(fmtDay(firstDay, { month: "short", day: "numeric" }))}</b><span class="sub">${s.ss.length} sessions loaded</span></div>`}
+          <div class="stat"><span class="sub">Avg run km/week · last 4 wk</span><b>${km1(s.avg4)}</b><span class="sub">Strava + logs</span></div>
+        </div>
+        <h3 style="margin-top:14px">Weekly running</h3>${weeklyChart(s.weeks, color)}
+        <h3 style="margin-top:14px">Long-run ladder</h3>
+        <p class="sub">Longest run, last 4 weeks (Strava): <b>${ladder ? km1(ladder) + " km" : "none"}</b>${s.nextLong ? ` · next planned long run ${km1(s.nextLong.km)} km (${esc(fmtDay(s.nextLong.d, { month: "short", day: "numeric" }))})` : ""} · MDS stage 2 is up to 43 km with a full pack.</p>
+        ${meter(ladder, 43)}
+        <p class="sub">Longest hike or walk since mid-October (Strava): ${s.longHike ? km1(s.longHike.distance_m / 1000) + " km" : "none yet"}. Pack hikes start in Phase 3.</p>
+        <h3 style="margin-top:14px">Training mix · last 4 weeks</h3>${mixBar}
+        ${s.rpes.length >= 4 ? `<p class="sub">Effort: ${pct(s.rpes.filter((r) => r <= 5).length, s.rpes.length)}% of ${s.rpes.length} logged sessions at RPE ≤ 5 (target ≈ 80% easy; from RPE logs).</p>` : `<p class="sub">Log RPE on Today to see the easy/hard split.</p>`}
+        <div class="stats" style="margin-top:10px">
+          <div class="stat"><span class="sub">Tests and races done</span><b>${s.tests.length} / ${PLAN.tests.length}</b></div>
+          <div class="stat"><span class="sub">Kit ready</span><b>${s.kitOk} / ${s.kitTot}</b>${meter(s.kitOk, s.kitTot)}</div>
+        </div></div>`;
+    };
+
+    const allFlags = pics.flatMap(({ p, s }) => s.flags.map((f) => ({ p, f }))).sort((x, y) => ["red", "amber", "info"].indexOf(x.f[0]) - ["red", "amber", "info"].indexOf(y.f[0]));
+
+    app.innerHTML = `<div class="spread"><h1>Big picture</h1><span class="sub">${esc(fmtDay(today, { weekday: "short", month: "short", day: "numeric" }))}</span></div>
+      <div class="card hero">${DUNES}
+        <div class="stats">
+          <div class="stat"><span class="sub">Days to MDS Peru</span><b style="color:var(--accent)">${daysTo(mds.d)}</b></div>
+          <div class="stat"><span class="sub">Season progress</span><b>${today < firstDay ? "Starts tomorrow" : `Week ${weekN}`}</b>${meter(dayN, totalDays)}<span class="sub">day ${dayN} of ${totalDays}</span></div>
+          <div class="stat"><span class="sub">Current phase</span><b style="font-size:18px">${esc(ph ? ph.n : today < firstDay ? "Pre-season" : "Race")}</b>${ph ? `<span class="sub">ends ${esc(fmtDay(ph.b, { month: "short", day: "numeric" }))}</span>` : ""}</div>
+        </div>
+        <div style="margin-top:12px">${seasonTimeline(today)}</div>
+        <p class="sub">Phases shaded orange, MDS week in teal, races as ticks. Hover or tap a segment for dates.</p>
+      </div>
+
+      <h2>Gaps and flags</h2>
+      <div class="card" style="padding:2px 14px"><ul class="list">${allFlags.length ? allFlags.map(({ p, f }) => `<li><a href="${f[2]}"><span class="flag ${f[0]}" aria-label="${f[0] === "red" ? "Serious" : f[0] === "amber" ? "Watch" : "Info"}">${flagIcon[f[0]]}</span><span style="flex:1"><b>${esc(p.display_name)}</b> · ${f[1]}</span><span class="sub">›</span></a></li>`).join("")
+        : `<li><div class="item"><span class="flag good">✓</span><span style="flex:1">No gaps right now. Keep stacking easy weeks.</span></div></li>`}</ul></div>
+
+      <h2>Coming up</h2>
+      <div class="card" style="padding:2px 14px"><ul class="list">${upcoming.map((u) => `<li><div class="item"><span><div>${esc(u.n)}</div><div class="sub">${esc(fmtDay(u.d, { weekday: "short", month: "short", day: "numeric", year: "numeric" }))}${u.s ? " · " + esc(u.s) : ""}</div></span><b>${daysTo(u.d)} d</b></div></li>`).join("")}</ul></div>
+
+      ${people.length > 1 ? `<h2>Side by side</h2>
+      <div class="card" style="overflow-x:auto"><table class="cmp"><thead><tr><th></th>${pics.map(({ p }) => `<th><span class="swatch" style="background:${personColor(p.id)}"></span>${esc(p.display_name)}</th>`).join("")}</tr></thead><tbody>
+        <tr><th>Sessions done</th>${pics.map(({ s }) => `<td>${s.due.length ? pct(s.done.length, s.due.length) + "%" : "–"}</td>`).join("")}</tr>
+        <tr><th>KEY done</th>${pics.map(({ s }) => `<td>${s.keyDue.length ? pct(s.keyDone.length, s.keyDue.length) + "%" : "–"}</td>`).join("")}</tr>
+        <tr><th>Run km/wk (4 wk)</th>${pics.map(({ s }) => `<td>${km1(s.avg4)}</td>`).join("")}</tr>
+        <tr><th>Longest run (4 wk)</th>${pics.map(({ s }) => `<td>${s.longRun ? km1(s.longRun.distance_m / 1000) + " km" : "–"}</td>`).join("")}</tr>
+        <tr><th>Hours trained (4 wk)</th>${pics.map(({ s }) => `<td>${km1(s.mixTotal)} h</td>`).join("")}</tr>
+        <tr><th>Tests done</th>${pics.map(({ s }) => `<td>${s.tests.length} / ${PLAN.tests.length}</td>`).join("")}</tr>
+        <tr><th>Kit ready</th>${pics.map(({ s }) => `<td>${s.kitOk} / ${s.kitTot}</td>`).join("")}</tr>
+        <tr><th>Open flags</th>${pics.map(({ s }) => `<td>${s.flags.length}</td>`).join("")}</tr>
+      </tbody></table><p class="sub">Each person's plan is scaled to their own volume, so compare percentages, not raw km.</p></div>` : ""}
+
+      <h2>Each of us</h2>
+      ${pics.map(personCard).join("")}
+      <p class="sub center">Actual numbers come from Strava and your logs; plan numbers from plan.js scaled by each volume factor. Effort split is an estimate from RPE.</p>`;
   }
 
   // ---------- start ----------

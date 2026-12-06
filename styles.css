@@ -60,7 +60,7 @@ p { margin: 6px 0; }
 .topbar .who { font-size: 14px; opacity: .9; }
 
 .tabbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
   background: var(--surface); border-top: 1px solid var(--line); padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
 }
 .tabbar a { text-align: center; text-decoration: none; font-size: 13px; font-weight: 600; color: var(--muted); padding: 12px 0; border-radius: 10px; }
@@ -139,4 +139,26 @@ button:disabled { opacity: .55; }
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
-@media (max-width: 420px) { .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tabbar a { font-size: 12px; } }
+@media (max-width: 420px) { .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tabbar a { font-size: 11px; letter-spacing: -0.01em; } }
+
+/* Overview */
+svg.timeline { display: block; overflow: visible; }
+.wchart svg { display: block; }
+.wlabels { position: relative; height: 18px; font-size: 11px; color: var(--muted); }
+.wlabels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--text); margin-top: 4px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.legend i.dash { background: none; border: 1.5px dashed var(--muted); }
+.mix { display: flex; gap: 2px; height: 14px; border-radius: 6px; overflow: hidden; margin: 6px 0 2px; }
+.mix i { display: block; min-width: 3px; }
+.flag { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff; }
+.flag.red { background: var(--bad); }
+.flag.amber { background: var(--s4); }
+.flag.info { background: var(--muted); font-style: italic; font-family: Georgia, serif; }
+.flag.good { background: var(--good); }
+.cmp { width: 100%; border-collapse: collapse; font-size: 15px; }
+.cmp th, .cmp td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.cmp th:first-child { text-align: left; font-weight: 500; color: var(--muted); }
+.cmp thead th { font-weight: 700; color: var(--text); }
+.cmp tr:last-child th, .cmp tr:last-child td { border-bottom: 0; }
+.list .item b { white-space: nowrap; }

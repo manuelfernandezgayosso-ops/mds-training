@@ -11,6 +11,10 @@ so lifts logged there count toward the strength sessions here.
 - **Today:** the day's planned session with full instructions. Mark it done, swapped or skipped, and log km, minutes, effort (RPE) and notes.
   If Strava has a matching activity that day it shows it and fills in your numbers with one tap. Countdown to each race.
 - **Week:** run km against plan, key sessions done, and every session's status. **Group** shows everyone's week side by side.
+- **Overview:** the big picture for both of you. Season timeline and countdown, gaps and flags (missed KEY sessions,
+  a sport skipped for 2 weeks, running more than 15% over plan, overdue tests, Strava or plan settings missing),
+  what's coming up, a side-by-side table, and per person: weekly run km vs plan, long-run ladder toward the 43 km stage,
+  training mix, easy/hard split from RPE, tests and kit progress.
 - **Activity:** your Strava activities, synced automatically. Add a new activity (it's created in Strava) or edit an existing one
   (name, sport, description, indoor). Strava's API can't delete activities, so "Remove from app" only hides it here;
   delete it in Strava and the app drops it automatically.
