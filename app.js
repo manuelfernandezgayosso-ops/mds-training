@@ -17,6 +17,7 @@
   let day = null;          // selected day on Today
   let weekStart = null;    // selected week (Monday)
   let weekMode = "me";
+  let ovWho = "both";      // Season view: "both" or a person's id
 
   // ---------- helpers ----------
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -142,13 +143,16 @@
     if (!state.me) { topbar.hidden = tabbar.hidden = true; return viewName(); }
     topbar.hidden = tabbar.hidden = false;
     document.getElementById("who").textContent = state.me.display_name;
+    const av = document.getElementById("whoav");
+    av.textContent = (state.me.display_name || "?").trim().charAt(0).toUpperCase();
+    av.style.background = personColor(state.user.id);
     const hash = location.hash.replace(/^#\/?/, "");
     const [path, query] = hash.split("?");
     const params = new URLSearchParams(query || "");
     const part = path.split("/").filter(Boolean)[0] || "";
-    const nav = { "": "today", week: "week", overview: "overview", calibration: "overview", activity: "activity", races: "races", kit: "kit", me: "me" }[part] || "today";
+    const nav = { "": "today", week: "week", overview: "overview", calibration: "overview", activity: "activity", races: "more", kit: "more", me: "more", more: "more" }[part] || "today";
     document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === nav));
-    const views = { "": () => viewToday(params.get("d")), week: viewWeek, overview: viewOverview, calibration: viewCalibration, activity: viewActivity, races: viewRaces, kit: viewKit, me: () => viewMe(params.get("strava")) };
+    const views = { "": () => viewToday(params.get("d")), week: viewWeek, overview: viewOverview, calibration: viewCalibration, activity: viewActivity, more: viewMore, races: viewRaces, kit: viewKit, me: () => viewMe(params.get("strava")) };
     Promise.resolve((views[part] || views[""])()).catch((e) => { fail(e, "view"); app.innerHTML = `<div class="card"><p>Couldn't load this page.</p><a class="btn secondary" href="#/">Back to today</a></div>`; });
   }
   window.addEventListener("hashchange", route);
@@ -231,7 +235,7 @@
   // Personal targets from the latest calibration: 80/20 for easy and long runs, Norwegian sub-threshold for quality.
   function zoneLine(s) {
     const z = (state.settings[state.user.id] || {}).zones;
-    if (!z || !z.easy) return `<p class="sub">Your personal paces and HR targets appear here after your first calibration (Overview → Calibration).</p>`;
+    if (!z || !z.easy) return `<p class="sub">Your personal paces and HR targets appear here after your first calibration (More → Calibration).</p>`;
     const quality = /track|tempo|threshold|interval|\dx\d|sub-?t/i.test(s.ti + " " + s.x);
     if (quality) return `<div class="note"><b>Your targets</b> · As written: ${/10K/i.test(s.x) && z.tenK ? `reps at 10K pace ≈ ${mmss(z.tenK)}/km (near your threshold, so keep reps short and smooth)` : `hard parts in 80/20 zone 3–4`}.<br>Norwegian sub-threshold alternative: HR ${z.subT ? `${z.subT[0]}–${z.subT[1]}` : "–"}; reps of ~3 min at ${p2(z.short)}/km, ~6 min at ${p2(z.medium)}/km. Recoveries and warm-up in 80/20 zone 1–2${z.z2hr ? ` (HR under ${z.z2hr})` : ""}.</div>`;
     const long = /long/i.test(s.ti);
@@ -278,8 +282,8 @@
 
     const counts = PLAN.races.filter((r) => daysTo(r.d) >= 0).map((r) => `<div class="${r.a ? "a" : ""}"><b>${daysTo(r.d)}</b><span class="small">days to ${esc(r.n)}${r.est ? " (est.)" : ""}</span></div>`).join("");
     app.innerHTML = `
-      <div class="spread"><div class="row"><button class="secondary" id="prev" aria-label="Previous day">‹</button><button class="secondary" id="now">Today</button><button class="secondary" id="next" aria-label="Next day">›</button></div>
-      <span class="sub">${esc((day === todayStr() ? "Today · " : "") + fmtDay(day))}${ph ? " · " + esc(ph.n) : ""}</span></div>
+      <div class="pagehead"><div><div class="eyebrow">${esc(fmtDay(day, { weekday: "short", month: "short", day: "numeric" }))}${ph ? " · " + esc(ph.n.replace(/ ·.*/, "")) : ""}</div><h1>${day === todayStr() ? "Today" : esc(fmtDay(day, { weekday: "long" }))}</h1></div>
+      <div class="seg"><button id="prev" aria-label="Previous day">‹</button><button id="now" class="${day === todayStr() ? "on" : ""}">Today</button><button id="next" aria-label="Next day">›</button></div></div>
       ${!connected ? `<div class="note">Connect Strava so your activities fill in automatically. <a href="#/me">Connect now</a></div>` : ""}
       ${mine.length ? mine.map((s, i) => card(s, i === 0)).join("") :
         `<div class="card hero">${DUNES}<h2 class="title-xl" style="margin:0">${day > lastDay ? "Next phase coming" : "Rest day"}</h2>
@@ -329,9 +333,10 @@
     const to = addDays(weekStart, 6);
     app.innerHTML = `<p class="muted center pad">Loading…</p>`;
     const { logs, acts, entries } = await fetchRange(weekStart, to, weekMode === "me" ? state.user.id : null);
-    const head = `<div class="spread"><h1>Week of ${esc(fmtDay(weekStart, { month: "short", day: "numeric" }))}</h1>
-      <div class="seg"><button data-mode="me" class="${weekMode === "me" ? "on" : ""}">Me</button><button data-mode="group" class="${weekMode === "group" ? "on" : ""}">Group</button></div></div>
-      <div class="row" style="margin:6px 0 10px"><button class="secondary" id="wp">‹ Prev</button><button class="secondary" id="wn">This week</button><button class="secondary" id="wx">Next ›</button></div>`;
+    const wN = Math.floor((parseDay(weekStart) - parseDay(monday(firstDay))) / 6048e5) + 1;
+    const head = `<div class="pagehead"><div><div class="eyebrow">${wN >= 1 ? "Week " + wN : "Pre-season"} · ${esc(fmtDay(weekStart, { month: "short", day: "numeric" }))} – ${esc(fmtDay(to, { month: "short", day: "numeric" }))}</div><h1>${weekStart === monday(todayStr()) ? "This week" : "Week"}</h1></div>
+      <div class="seg"><button id="wp" aria-label="Previous week">‹</button><button id="wn" class="${weekStart === monday(todayStr()) ? "on" : ""}">Now</button><button id="wx" aria-label="Next week">›</button></div></div>
+      <div class="seg full" style="margin:0 0 12px"><button data-mode="me" class="${weekMode === "me" ? "on" : ""}">Me</button><button data-mode="group" class="${weekMode === "group" ? "on" : ""}">Everyone</button></div>`;
     let body = "";
     if (weekMode === "me") {
       const w = weekSummary(state.user.id, logs, acts, entries, weekStart, to);
@@ -462,7 +467,7 @@
       if (id === "swim400") { const s = parsePace(v); return s ? `Pace ${mmss(s / 4)}/100 m` : ""; }
       return "";
     };
-    app.innerHTML = `<h1>Races and tests</h1>
+    app.innerHTML = `<div class="pagehead"><div><a class="eyebrow" href="#/more" style="text-decoration:none">‹ More</a><h1>Races and tests</h1></div></div>
       ${PLAN.races.map((r) => { const n = daysTo(r.d); return `<div class="card ${r.a ? "key" : ""}"><div class="spread"><h3>${esc(r.n)}</h3><b style="font-size:26px">${n >= 0 ? n + " d" : "✓"}</b></div><p class="sub">${esc(fmtDay(r.d, { weekday: "short", month: "short", day: "numeric", year: "numeric" }))} · ${esc(r.s)}</p></div>`; }).join("")}
       <h2>Tests</h2>
       ${PLAN.tests.map((t) => {
@@ -483,6 +488,32 @@
     }));
   }
 
+  // ---------- more ----------
+  const ICON = {
+    flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+    pack: '<path d="M7 7a5 5 0 0 1 10 0v13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1z"/><path d="M7 12h10M10 16h4"/>',
+    gauge: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    lift: '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>',
+    warn: '<path d="M12 8v5M12 17h.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    dot: '<circle cx="12" cy="12" r="5" fill="currentColor"/>',
+    check: '<path d="m5 12 5 5L20 7"/>',
+    chev: '<path d="m9 6 6 6-6 6"/>',
+  };
+  const svg = (k, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
+  function viewMore() {
+    const row = (href, ic, t, d) => `<li><a href="${href}"><span class="ic">${svg(ic, 20)}</span><span style="flex:1"><b style="display:block;font-weight:600">${t}</b><span class="sub">${d}</span></span><span class="chev">${svg("chev", 16)}</span></a></li>`;
+    app.innerHTML = `<div class="pagehead"><div><div class="eyebrow">MDS 2027</div><h1>More</h1></div></div>
+      <div class="card more" style="padding:2px 16px"><ul class="list">
+        ${row("#/races", "flag", "Races and tests", "Countdowns, results, estimated FTP and swim pace")}
+        ${row("#/kit", "pack", "Pack and kit", "MDS kit checklist")}
+        ${row("#/calibration", "gauge", "Calibration", "80/20 zones, Norwegian targets, readiness, together gap")}
+        ${row("#/me", "user", "Me and Strava", "Strava connection, volume factor, paces, heart rate")}
+        ${row(esc(cfg.STRENGTH_URL || "#"), "lift", "Strength Tracker", "Log lifts; they count toward strength sessions")}
+      </ul></div>`;
+  }
+
   // ---------- kit ----------
   async function viewKit() {
     const { data, error } = await sb.from("kit_items").select("*").eq("user_id", state.user.id);
@@ -496,7 +527,7 @@
       tot++; const c = !!(byKey[i.key] || {}).checked; if (c) ok++;
       return `<label class="kit ${c ? "ok" : ""}"><input type="checkbox" data-k="${esc(i.key)}" ${c ? "checked" : ""}><span>${esc(i.n)}</span><button type="button" data-rm="${esc(i.key)}" aria-label="Remove ${esc(i.n)}">✕</button></label>`;
     }).join("")}<form class="row" data-g="${esc(g)}" style="margin-top:8px"><input placeholder="Add item" maxlength="120" aria-label="Add item to ${esc(g)}" style="flex:1"><button>Add</button></form></div>`).join("");
-    app.innerHTML = `<div class="spread"><h1>Pack and kit</h1><b>${ok} / ${tot} ready</b></div>
+    app.innerHTML = `<div class="pagehead"><div><a class="eyebrow" href="#/more" style="text-decoration:none">‹ More</a><h1>Pack and kit</h1></div><b class="num">${ok} / ${tot} ready</b></div>
       <p class="note">Starter list for a self-sufficient MDS 120. It is not the official mandatory list: check every item against the 2027 MDS rulebook when it's published.</p>${html}`;
     const up = async (row) => { const { error: e } = await sb.from("kit_items").upsert({ user_id: state.user.id, updated_at: new Date().toISOString(), ...row }, { onConflict: "user_id,item_key" }); if (e) throw e; };
     app.querySelectorAll("[data-k]").forEach((cb) => (cb.onchange = () => up({ item_key: cb.dataset.k, checked: cb.checked }).then(viewKit).catch((e) => fail(e, "kit"))));
@@ -531,7 +562,7 @@
     }
     const link = state.links[state.user.id];
     const st = state.settings[state.user.id] || {};
-    app.innerHTML = `<h1>${esc(state.me.display_name)}</h1>
+    app.innerHTML = `<div class="pagehead"><div><a class="eyebrow" href="#/more" style="text-decoration:none">‹ More</a><h1>${esc(state.me.display_name)}</h1></div></div>
       <div class="card ${link ? "" : "key"}"><h2 style="margin-top:0">Strava</h2>
         ${link ? `<p>Connected as <b>${esc(link.athlete_name || "your Strava account")}</b>. Last sync: ${link.last_sync_at ? esc(new Date(link.last_sync_at).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" })) : "never"}</p>
           <div class="row"><a class="btn secondary" href="#/activity">See activities</a><button class="secondary" id="disc">Disconnect</button></div>
@@ -708,7 +739,7 @@
       const cur = hist[hist.length - 1];
       if (!cur || cur.asOf !== todayStr()) return;
       await saveMyCalibration(cur, "auto");
-      toast("Monthly recalibration done. See Overview → Calibration.");
+      toast("Monthly recalibration done. See More → Calibration.");
     } catch (e) { console.warn("auto calibration", e); }
   }
 
@@ -831,7 +862,7 @@
       </div>`;
     };
 
-    app.innerHTML = `<div class="spread"><h1>Calibration</h1><a class="sub" href="#/overview">‹ Overview</a></div>
+    app.innerHTML = `<div class="pagehead"><div><a class="eyebrow" href="#/more" style="text-decoration:none">‹ More</a><h1>Calibration</h1></div></div>
       <p class="sub">Recalibrates automatically every ${CAL_EVERY} days when each of you opens the app, from Strava (12 months), test results, RPE and anything entered on Me. Zones follow 80/20 Endurance; quality sessions use Norwegian sub-threshold targets.</p>
       ${!d.schemaOk ? `<div class="note"><b>One-time setup needed:</b> run <code>supabase/calibration-setup.sql</code> in Supabase → SQL Editor. Until then the numbers show here but aren't saved, and heart-rate maximum and power aren't stored.</div>` : ""}
       <div class="row"><button id="recal">Recalibrate me now</button>${state.links[state.user.id] ? `<button class="secondary" id="pull">Load 12 months from Strava</button>` : ""}</div>
@@ -931,6 +962,10 @@
       const e = addDays(w, 6);
       weeks.push({ start: w, plan: planRun(w, e), act: w <= today ? actRun(w, e < today ? e : today) : 0, current: w === curW, future: w > today });
     }
+    const wkEnd = addDays(curW, 6), wkSs = ss.filter((s) => s.d >= curW && s.d <= wkEnd);
+    const isDone = (s) => s.d <= today && DONE.includes(stOf(s));
+    const thisWeek = { n: wkSs.length, done: wkSs.filter(isDone).length, keyN: wkSs.filter((s) => s.tag === "KEY").length, keyD: wkSs.filter((s) => s.tag === "KEY" && isDone(s)).length,
+      actKm: actRun(curW, today < wkEnd ? today : wkEnd), planKm: planRun(curW, wkEnd), next: ss.find((s) => s.d > today || (s.d === today && !isDone(s))) };
     const runToDate = today >= firstDay ? actRun(firstDay, today) : 0;
     const planToDate = planRun(firstDay, addDays(today, -1)) + due.filter((s) => s.d === today).reduce((t, s) => t + (s.km || 0), 0);
     const from28 = addDays(today, -27);
@@ -981,7 +1016,7 @@
       if (easy < 0.7) flags.push(["amber", `Only ${Math.round(easy * 100)}% of logged sessions in the last 4 weeks were RPE ≤ 5 (target ≈ 80% easy). Estimate from your RPE logs.`, "#/week"]);
     }
 
-    return { uid, ss, due, done, keyDue, keyDone, weeks, runToDate, planToDate, avg4, longRun, longHike, nextLong, mix, mixTotal, rpes, tests, kitTot, kitOk, flags };
+    return { uid, ss, due, done, keyDue, keyDone, weeks, thisWeek, runToDate, planToDate, avg4, longRun, longHike, nextLong, mix, mixTotal, rpes, tests, kitTot, kitOk, flags };
   }
 
   function calibCard(people) {
@@ -1031,7 +1066,8 @@
 
     const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
     const meter = (a, b, over) => `<div class="bar"><i class="${over ? "over" : ""}" style="width:${b ? Math.min(100, (a / b) * 100) : 0}%"></i></div>`;
-    const flagIcon = { red: "●", amber: "▲", info: "i" };
+    const showPics = ovWho === "both" ? pics : pics.filter(({ p }) => p.id === ovWho);
+    const shown = showPics.length ? showPics : pics;
 
     const personCard = ({ p, s }) => {
       const color = personColor(p.id);
@@ -1061,42 +1097,67 @@
         </div></div>`;
     };
 
-    const allFlags = pics.flatMap(({ p, s }) => s.flags.map((f) => ({ p, f }))).sort((x, y) => ["red", "amber", "info"].indexOf(x.f[0]) - ["red", "amber", "info"].indexOf(y.f[0]));
+    // Season hero: one bar for the whole season, phases in proportion to their length.
+    const sA = parseDay(firstDay), sSpan = parseDay(SEASON_END) - sA;
+    const xp = (d) => Math.max(0, Math.min(100, ((parseDay(d) - sA) / sSpan) * 100));
+    const segs = [...PLAN.phases.map((p) => ({ a: p.a, b: p.b, n: p.n })), { a: mds.d, b: SEASON_END, n: "MDS 120 Peru", race: true }];
+    const shade = ["", "mid", "light", "", "mid", "light"];
+    const bar = segs.map((g, i) => {
+      const len = Math.round((parseDay(g.b) - parseDay(g.a)) / 864e5) + 1;
+      const cls = g.race ? "race" : today >= g.a && today <= g.b ? "now" : today > g.b ? "done" : shade[i] || "";
+      return `<i class="${cls}" style="flex:${len}" title="${esc(g.n)}: ${esc(fmtDay(g.a))} – ${esc(fmtDay(g.b))}"></i>`;
+    }).join("");
+    const tx = today < firstDay ? 0 : xp(today);
+    const marks = PLAN.races.filter((r) => !r.a && xp(r.d) > 10).map((r) => `<span style="left:${xp(r.d)}%">│<br>${esc(/half/i.test(r.n) ? "Half" : /olympic/i.test(r.n) ? "Olympic" : r.n)}</span>`).join("");
+    const phaseLeft = ph ? daysTo(ph.b) + 1 : 0;
 
-    app.innerHTML = `<div class="spread"><h1>Big picture</h1><span class="sub">${esc(fmtDay(today, { weekday: "short", month: "short", day: "numeric" }))}</span></div>
-      <div class="card hero">${DUNES}
-        <div class="stats">
-          <div class="stat"><span class="sub">Days to MDS Peru</span><b style="color:var(--accent)">${daysTo(mds.d)}</b></div>
-          <div class="stat"><span class="sub">Season progress</span><b>${today < firstDay ? "Starts tomorrow" : `Week ${weekN}`}</b>${meter(dayN, totalDays)}<span class="sub">day ${dayN} of ${totalDays}</span></div>
-          <div class="stat"><span class="sub">Current phase</span><b style="font-size:18px">${esc(ph ? ph.n : today < firstDay ? "Pre-season" : "Race")}</b>${ph ? `<span class="sub">ends ${esc(fmtDay(ph.b, { month: "short", day: "numeric" }))}</span>` : ""}</div>
+    const flagIc = { red: "dot", amber: "warn", info: "info" };
+    const flags = shown.flatMap(({ p, s }) => s.flags.map((f) => ({ p, f }))).sort((x, y) => ["red", "amber", "info"].indexOf(x.f[0]) - ["red", "amber", "info"].indexOf(y.f[0]));
+    const flagRow = ({ p, f }) => {
+      const [first, ...rest] = f[1].split(/(?<=[.:]) /);
+      return `<li><a class="attn" href="${f[2]}"><span class="ic ${f[0]}" aria-label="${f[0] === "red" ? "Serious" : f[0] === "amber" ? "Watch" : "Info"}">${svg(flagIc[f[0]], 16)}</span>
+        <span style="flex:1"><b>${people.length > 1 ? esc(p.display_name) + " · " : ""}${first.replace(/:$/, "")}</b>${rest.length ? `<span class="sub">${rest.join(" ").replace(/^./, (c) => c.toUpperCase())}</span>` : ""}</span><span class="chev">${svg("chev", 16)}</span></a></li>`;
+    };
+
+    const wkCard = ({ p, s }) => {
+      const w = s.thisWeek, nx = w.next;
+      return `<div class="card"><div style="display:flex;align-items:center;gap:8px;font-weight:700"><span class="swatch" style="background:${personColor(p.id)};margin:0"></span>${esc(p.display_name)}</div>
+        <div><div class="mrow"><span>Sessions</span><b>${w.done} / ${w.n}</b></div>${meter(w.done, w.n)}</div>
+        <div><div class="mrow"><span>KEY sessions</span><b>${w.keyD} / ${w.keyN}</b></div>${meter(w.keyD, w.keyN)}</div>
+        <div><div class="mrow"><span>Run km</span><b>${km1(w.actKm)} / ${km1(w.planKm)}</b></div>${meter(w.actKm, w.planKm, w.actKm > w.planKm * 1.15)}</div>
+        <div class="sub" style="font-size:12px;border-top:1px solid var(--line-2);padding-top:10px">Next · <b style="color:var(--text)">${nx ? `${esc(nx.ti)} · ${nx.d === today ? "today" : esc(fmtDay(nx.d, { weekday: "short" }))} ${esc(nx.t)}` : "nothing loaded yet"}</b></div></div>`;
+    };
+
+    app.innerHTML = `<div class="pagehead"><div><div class="eyebrow">${esc(fmtDay(today, { weekday: "short", month: "short", day: "numeric" }))}${weekN ? " · Week " + weekN : ""}</div><h1>Season</h1></div></div>
+      <section class="seasonhero" aria-label="Season">
+        <div class="spread" style="align-items:flex-start">
+          <div><div class="big num">${daysTo(mds.d)}</div><div style="font-weight:600;margin-top:6px">days to MDS 120 Peru</div><div class="hm">Ica desert · Nov 27 – Dec 4, 2027</div></div>
+          <div style="text-align:right"><div class="hm">Day</div><div class="num" style="font-size:22px;font-weight:600">${dayN}<span class="hm" style="font-size:14px"> / ${totalDays}</span></div></div>
         </div>
-        <div style="margin-top:12px">${seasonTimeline(today)}</div>
-        <p class="sub">Phases shaded orange, MDS week in teal, races as ticks. Hover or tap a segment for dates.</p>
-      </div>
+        <div class="spread" style="font-size:13px;margin-top:16px"><b>${esc(ph ? ph.n : today < firstDay ? "Pre-season" : "Race")}</b><span class="hm">${ph ? `ends ${esc(fmtDay(ph.b, { month: "short", day: "numeric" }))} · ${phaseLeft} day${phaseLeft === 1 ? "" : "s"} left` : ""}</span></div>
+        <div class="todaymark"><span class="${tx < 8 ? "l" : tx > 92 ? "r" : ""}" style="left:${tx}%">▼ Today</span></div>
+        <div class="phasebar" style="margin-top:4px" role="img" aria-label="Season phases from ${esc(fmtDay(firstDay))} to Dec 4, 2027">${bar}</div>
+        <div class="phasemarks"><span class="l" style="left:0">Start</span>${marks}<span class="r">│<br>MDS</span></div>
+      </section>
 
-      ${calibCard(people)}
-      <h2>Gaps and flags</h2>
-      <div class="card" style="padding:2px 14px"><ul class="list">${allFlags.length ? allFlags.map(({ p, f }) => `<li><a href="${f[2]}"><span class="flag ${f[0]}" aria-label="${f[0] === "red" ? "Serious" : f[0] === "amber" ? "Watch" : "Info"}">${flagIcon[f[0]]}</span><span style="flex:1"><b>${esc(p.display_name)}</b> · ${f[1]}</span><span class="sub">›</span></a></li>`).join("")
-        : `<li><div class="item"><span class="flag good">✓</span><span style="flex:1">No gaps right now. Keep stacking easy weeks.</span></div></li>`}</ul></div>
+      ${people.length > 1 ? `<div class="seg full" role="group" aria-label="Show">${[["both", "Both"], ...people.map((p) => [p.id, p.display_name])].map(([id, n]) => `<button data-who="${esc(id)}" class="${ovWho === id ? "on" : ""}" aria-pressed="${ovWho === id}">${esc(n)}</button>`).join("")}</div>` : ""}
+
+      <div class="spread"><h2>Needs attention</h2><span class="sub">${flags.length ? flags.length + " open" : ""}</span></div>
+      <div class="card" style="padding:2px 16px"><ul class="list">${flags.length ? flags.map(flagRow).join("")
+        : `<li><div class="attn"><span class="ic good">${svg("check", 16)}</span><span style="flex:1"><b>Nothing needs attention</b><span class="sub">Keep stacking easy weeks.</span></span></div></li>`}</ul></div>
+
+      <div class="spread"><h2>This week</h2><a href="#/week" style="font-size:14px;font-weight:600;color:var(--accent);text-decoration:none">Open week</a></div>
+      <div class="wk">${shown.map(wkCard).join("")}</div>
 
       <h2>Coming up</h2>
-      <div class="card" style="padding:2px 14px"><ul class="list">${upcoming.map((u) => `<li><div class="item"><span><div>${esc(u.n)}</div><div class="sub">${esc(fmtDay(u.d, { weekday: "short", month: "short", day: "numeric", year: "numeric" }))}${u.s ? " · " + esc(u.s) : ""}</div></span><b>${daysTo(u.d)} d</b></div></li>`).join("")}</ul></div>
+      <div class="card" style="padding:2px 16px"><ul class="list">${upcoming.map((u) => { const n = daysTo(u.d); return `<li><div class="item" style="justify-content:flex-start;gap:14px"><span class="daybadge ${n <= 7 ? "hot" : ""}"><b>${n}</b><span>${n === 1 ? "day" : "days"}</span></span><span style="flex:1"><div style="font-weight:600">${esc(u.n)}</div><div class="sub">${esc(fmtDay(u.d, { weekday: "short", month: "short", day: "numeric" }))}${u.s ? " · " + esc(u.s) : ""}</div></span></div></li>`; }).join("")}</ul></div>
 
-      ${people.length > 1 ? `<h2>Side by side</h2>
-      <div class="card" style="overflow-x:auto"><table class="cmp"><thead><tr><th></th>${pics.map(({ p }) => `<th><span class="swatch" style="background:${personColor(p.id)}"></span>${esc(p.display_name)}</th>`).join("")}</tr></thead><tbody>
-        <tr><th>Sessions done</th>${pics.map(({ s }) => `<td>${s.due.length ? pct(s.done.length, s.due.length) + "%" : "–"}</td>`).join("")}</tr>
-        <tr><th>KEY done</th>${pics.map(({ s }) => `<td>${s.keyDue.length ? pct(s.keyDone.length, s.keyDue.length) + "%" : "–"}</td>`).join("")}</tr>
-        <tr><th>Run km/wk (4 wk)</th>${pics.map(({ s }) => `<td>${km1(s.avg4)}</td>`).join("")}</tr>
-        <tr><th>Longest run (4 wk)</th>${pics.map(({ s }) => `<td>${s.longRun ? km1(s.longRun.distance_m / 1000) + " km" : "–"}</td>`).join("")}</tr>
-        <tr><th>Hours trained (4 wk)</th>${pics.map(({ s }) => `<td>${km1(s.mixTotal)} h</td>`).join("")}</tr>
-        <tr><th>Tests done</th>${pics.map(({ s }) => `<td>${s.tests.length} / ${PLAN.tests.length}</td>`).join("")}</tr>
-        <tr><th>Kit ready</th>${pics.map(({ s }) => `<td>${s.kitOk} / ${s.kitTot}</td>`).join("")}</tr>
-        <tr><th>Open flags</th>${pics.map(({ s }) => `<td>${s.flags.length}</td>`).join("")}</tr>
-      </tbody></table><p class="sub">Each person's plan is scaled to their own volume, so compare percentages, not raw km.</p></div>` : ""}
+      ${calibCard(people)}
 
-      <h2>Each of us</h2>
-      ${pics.map(personCard).join("")}
+      <h2>${shown.length > 1 ? "Each of us" : "Details"}</h2>
+      ${shown.map(personCard).join("")}
       <p class="sub center">Actual numbers come from Strava and your logs; plan numbers from plan.js scaled by each volume factor. Effort split is an estimate from RPE.</p>`;
+    app.querySelectorAll("[data-who]").forEach((b) => (b.onclick = () => { ovWho = b.dataset.who; viewOverview(); }));
   }
 
   // ---------- start ----------
