@@ -539,6 +539,7 @@
   }
 
   // ---------- me: Strava, plan settings ----------
+  const themePref = () => { try { return localStorage.getItem("theme") || "light"; } catch (_) { return "light"; } };
   async function calibrate() {
     const from = addDays(todayStr(), -56);
     const { data, error } = await sb.from("activities").select("sport_type, start_local, distance_m, moving_s")
@@ -587,10 +588,16 @@
           <p class="sub">Paces update automatically at each monthly calibration (<a href="#/calibration">see Calibration</a>). Heart-rate values you enter here override the estimates.</p>
           <p class="err" id="seterr"></p><div class="row"><button>Save plan settings</button>${link ? `<button type="button" class="secondary" id="calb">Suggest from my Strava</button>` : ""}</div>
         </form></div>
+      <div class="card"><h2 style="margin-top:0">Appearance</h2><p class="sub">Saved on this phone only.</p>
+        <div class="seg full" role="group" aria-label="Appearance">${[["light", "Light"], ["dark", "Dark"], ["auto", "Match phone"]].map(([v, n]) => `<button type="button" data-theme-pick="${v}" class="${themePref() === v ? "on" : ""}" aria-pressed="${themePref() === v}">${n}</button>`).join("")}</div></div>
       <div class="card"><h2 style="margin-top:0">Strength</h2><p>Lifts logged in Strength Tracker count toward your strength sessions here automatically.</p>
         <a class="btn secondary" href="${esc(cfg.STRENGTH_URL || "#")}">Open Strength Tracker</a></div>
       <p class="center"><button class="link" id="out">Sign out</button></p>`;
 
+    app.querySelectorAll("[data-theme-pick]").forEach((b) => (b.onclick = () => {
+      window.applyTheme(b.dataset.themePick);
+      app.querySelectorAll("[data-theme-pick]").forEach((x) => { const on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on); });
+    }));
     const conn = $("#conn");
     if (conn) conn.onclick = async () => {
       conn.disabled = true;
