@@ -605,10 +605,10 @@ window.PLAN = {
 "w": 6,
 "tag": "KEY",
 "sp": "Run",
-"ti": "Run - Tue 10 km",
+"ti": "Run - Tue sub-threshold 8x3 min",
 "km": 10,
 "min": 60,
-"x": "Track: 2 km warm-up, 6x400 m at about 10K effort with 200 m jog, cool-down to 10 km total. Smooth, not all-out."
+"x": "Norwegian singles: 2 km easy warm-up, 8x3 min at about 15K pace with 1 min easy jog, cool-down to 10 km total. Sub-threshold, not hard: stay under your LTHR (the Today card shows your HR range); if HR drifts over, slow down. Finish feeling you could do 2 more reps."
 },
 {
 "id": "p1-39",
@@ -713,10 +713,10 @@ window.PLAN = {
 "w": 7,
 "tag": "KEY",
 "sp": "Run",
-"ti": "Run - Tue 10 km",
+"ti": "Run - Tue sub-threshold 5x6 min",
 "km": 10,
 "min": 60,
-"x": "Track: 2 km warm-up, 8x400 m at about 10K effort with 200 m jog, cool-down to 10 km total. Smooth, not all-out."
+"x": "Norwegian singles: 2 km easy warm-up, 5x6 min at about half-marathon pace with 1 min easy jog, cool-down to 10 km total. Sub-threshold, not hard: stay under your LTHR (the Today card shows your HR range); if HR drifts over, slow down. Finish feeling you could do 2 more reps."
 },
 {
 "id": "p1-48",
@@ -821,10 +821,10 @@ window.PLAN = {
 "w": 8,
 "tag": "KEY",
 "sp": "Run",
-"ti": "Run - Tue 10 km",
+"ti": "Run - Tue sub-threshold 3x10 min",
 "km": 10,
 "min": 60,
-"x": "Track: 2 km warm-up, 8x400 m at about 10K effort with 200 m jog, cool-down to 10 km total. Smooth, not all-out."
+"x": "Norwegian singles: 2 km easy warm-up, 3x10 min at about 30K to marathon pace with 90 s easy jog, cool-down to 10 km total. Sub-threshold, not hard: stay under your LTHR (the Today card shows your HR range); if HR drifts over, slow down. Finish feeling you could do 2 more reps."
 },
 {
 "id": "p1-57",

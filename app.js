@@ -237,6 +237,10 @@
     const z = (state.settings[state.user.id] || {}).zones;
     if (!z || !z.easy) return `<p class="sub">Your personal paces and HR targets appear here after your first calibration (More → Calibration).</p>`;
     const quality = /track|tempo|threshold|interval|\dx\d|sub-?t/i.test(s.ti + " " + s.x);
+    if (/sub-threshold|singles/i.test(s.ti + " " + s.x)) {
+      const len = /10 min/.test(s.ti) ? z.long : /6 min/.test(s.ti) ? z.medium : z.short;
+      return `<div class="note"><b>Your targets</b> · Sub-threshold reps: HR ${z.subT ? `${z.subT[0]}–${z.subT[1]}` : "–"}${z.lthr ? ` (stay under LTHR ${z.lthr})` : ""}, about ${Array.isArray(len) ? `${p2(len[0])}–${p2(len[1])}` : p2(len)}/km. If heart rate climbs over the range, slow down: heart rate wins over pace. Recoveries and warm-up in 80/20 zone 1–2${z.z2hr ? ` (HR under ${z.z2hr})` : ""}.</div>`;
+    }
     if (quality) return `<div class="note"><b>Your targets</b> · As written: ${/10K/i.test(s.x) && z.tenK ? `reps at 10K pace ≈ ${mmss(z.tenK)}/km (near your threshold, so keep reps short and smooth)` : `hard parts in 80/20 zone 3–4`}.<br>Norwegian sub-threshold alternative: HR ${z.subT ? `${z.subT[0]}–${z.subT[1]}` : "–"}; reps of ~3 min at ${p2(z.short)}/km, ~6 min at ${p2(z.medium)}/km. Recoveries and warm-up in 80/20 zone 1–2${z.z2hr ? ` (HR under ${z.z2hr})` : ""}.</div>`;
     const long = /long/i.test(s.ti);
     return `<div class="note"><b>Your targets</b> · 80/20 zone 2: ${mmss(z.easy[1])}–${mmss(z.easy[0])}/km${z.z2hr ? `, HR under ${z.z2hr}` : ""}${long && z.hrMax ? `. Norwegian long-run range ${Math.round(z.hrMax * 0.70)}–${Math.round(z.hrMax * 0.75)} bpm` : ""}. If heart rate and pace disagree, follow heart rate.</div>`;
