@@ -60,20 +60,38 @@
   // ---------- plan per person ----------
   const factorOf = (uid) => Number((state.settings[uid] || {}).volume_factor || 1);
   const roundKm = (n) => Math.max(1, Math.round(n * 2) / 2);
+  // Minutes follow the scaled distance. In mixed sessions (strength or bike plus a short run) only the run part changes.
+  const MIXED_RUN_MIN_PER_KM = 6.25;
+  const scaledMin = (s, km) => (!s.km || km === s.km ? s.min
+    : s.sp === "Run" ? Math.round((s.min * km) / s.km)
+    : Math.round(s.min + (km - s.km) * MIXED_RUN_MIN_PER_KM));
+  // Shortest distance that fits the written "8x3 min" style reps: warm-up + reps + jogs + 1 km cool-down.
+  function repsMinKm(s, st, warmKm) {
+    const m = s.sp === "Run" && /sub-threshold/i.test(s.ti) && s.x.match(/(\d+)x(\d+) min.*?with (\d+) (min|s) easy jog/);
+    if (!m) return 0;
+    const n = Number(m[1]), len = Number(m[2]), jogS = Number(m[3]) * (m[4] === "min" ? 60 : 1), z = st.zones || {};
+    const zp = len >= 10 ? z.long : len >= 6 ? z.medium : z.short;
+    const rep = (Array.isArray(zp) ? zp[0] : zp) || st.threshold_pace_s || 300;
+    const km = warmKm + (n * len * 60) / rep + ((n - 1) * jogS) / (st.easy_pace_s || 390) + 1;
+    return Math.ceil(km * 2) / 2;
+  }
   function sessionsFor(uid) {
     const f = factorOf(uid);
     const st = state.settings[uid] || {};
     const easy = st.easy_pace_s ? `about ${mmss(st.easy_pace_s)}/km` : "at your easy pace";
     return PLAN.sessions.map((s) => {
       let ti = s.ti, x = s.x.replace("about 6:20-6:45/km for now", easy);
-      let km = s.km;
+      let km = s.km, min = s.min;
       if (f !== 1) {
         const sc = (str) => str.replace(/(\d+(?:\.\d+)?) km/g, (_, n) => `${roundKm(Number(n) * f)} km`);
         ti = sc(ti); x = sc(x);
         x = x.replace(/ \(old best: 246 W, 2018\)/, "").replace(/ Last benchmark: 3:39\/100 m\./, "");
         km = km ? roundKm(km * f) : 0;
+        const need = Math.min(s.km || 0, repsMinKm(s, st, roundKm(2 * f)));
+        if (need > km) { km = need; x = x.replace(/cool-down to [\d.]+ km total/, `cool-down to ${km} km total`); }
+        min = scaledMin(s, km);
       }
-      return { ...s, ti, x, km };
+      return { ...s, ti, x, km, min };
     });
   }
   const catOfSport = (t) => {
@@ -260,7 +278,7 @@
 
     const card = (s, first) => {
       const log = logMap[s.id] || {}, m = match[s.id], st = statusOf(s, log, m);
-      const stLabel = { done: "Done", swapped: "Swapped", skipped: "Skipped", auto: m && m.lifts ? "Logged in Strength" : "Synced from Strava" }[st] || "";
+      const stLabel = { done: "Done", swapped: "Did something else", skipped: "Skipped", auto: m && m.lifts ? "Logged in Strength" : "Synced from Strava" }[st] || "";
       const strava = m && !m.lifts ? `<div class="note">From Strava: <b>${esc(m.name || m.sport_type)}</b> · ${m.distance_m ? km1(m.distance_m / 1000) + " km · " : ""}${m.moving_s ? Math.round(m.moving_s / 60) + " min" : ""}${m.avg_hr ? " · " + Math.round(m.avg_hr) + " bpm" : ""}
         ${log.km == null ? `<br><button class="secondary" data-use="${s.id}" style="margin-top:8px">Use these numbers</button>` : ""}</div>` : "";
       const lift = s.sp === "Strength" ? `<p><a class="btn secondary" href="${esc(cfg.STRENGTH_URL || "#")}">Open Strength Tracker</a> ${m && m.lifts ? `<span class="sub">Lifts logged today ✓</span>` : ""}</p>` : "";
@@ -278,7 +296,7 @@
           </div>
           <label for="nt-${s.id}">Notes</label><input id="nt-${s.id}" name="note" maxlength="300" value="${esc(log.note ?? "")}" placeholder="Legs, sleep, niggles…">
           <div class="row" style="margin-top:10px">
-            <button class="sea" name="st" value="done">✓ Done</button><button class="secondary" name="st" value="swapped">Swapped</button>
+            <button class="sea" name="st" value="done">✓ Done</button><button class="secondary" name="st" value="swapped">Did something else</button>
             <button class="secondary" name="st" value="skipped">Skipped</button>${log.status ? `<button class="secondary" name="st" value="">Clear</button>` : ""}
           </div>
         </form></div>`;
@@ -311,7 +329,7 @@
       const patch = { km: num(f.km.value), minutes: num(f.minutes.value), rpe: rpe ? Math.min(10, Math.max(1, Math.round(rpe))) : null, note: f.note.value.trim() || null };
       if (sub && sub.name === "st") patch.status = sub.value || null;
       const m = match[id]; if (m && m.strava_id) patch.strava_activity_id = m.strava_id;
-      try { await saveLog(id, patch); toast(patch.status ? "Saved: " + patch.status : "Saved"); viewToday(); } catch (e) { fail(e, "log"); }
+      try { await saveLog(id, patch); toast(patch.status ? "Saved: " + (patch.status === "swapped" ? "did something else" : patch.status) : "Saved"); viewToday(); } catch (e) { fail(e, "log"); }
     }));
   }
 

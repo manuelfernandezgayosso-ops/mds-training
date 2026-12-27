@@ -8,7 +8,7 @@ so lifts logged there count toward the strength sessions here.
 
 ## What it does
 
-- **Today:** the day's planned session with full instructions. Mark it done, swapped or skipped, and log km, minutes, effort (RPE) and notes.
+- **Today:** the day's planned session with full instructions. Mark it Done, Did something else (a different workout instead; counts as completed) or Skipped, and log km, minutes, effort (RPE) and notes.
   If Strava has a matching activity that day it shows it and fills in your numbers with one tap. Countdown to each race.
 - **Week:** run km against plan, key sessions done, and every session's status. **Group** shows everyone's week side by side.
 - **Overview:** the big picture for both of you. Season timeline and countdown, gaps and flags (missed KEY sessions,
@@ -29,7 +29,7 @@ so lifts logged there count toward the strength sessions here.
 - **Races:** the four 2027 events and the benchmark tests, with each person's results. Estimated FTP and swim pace are worked out for you.
 - **Kit:** the MDS pack and kit checklist. Not the official mandatory list: check it against the 2027 rulebook.
 - **Me:** connect or disconnect Strava, and set your plan. Everyone follows the same races and weekly structure.
-  Distances are scaled by each person's **volume factor**, and the long-run pace uses each person's easy pace.
+  Distances and run minutes are scaled by each person's **volume factor** (interval sessions never drop below what the reps need), and the long-run pace uses each person's easy pace.
   **Suggest from my Strava** proposes these from your last 8 weeks of runs.
 
 ## How it's built
